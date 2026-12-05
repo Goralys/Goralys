@@ -19,7 +19,7 @@
  */
 final class AuthMiddleware implements MiddlewareInterface
 {
-    private const string NAME = "auth";
+    public const string NAME = "auth";
     private const string WEAK = "weak";
     private string $endpoint;
     private array $options;
@@ -78,14 +78,5 @@ final class AuthMiddleware implements MiddlewareInterface
         }
         $kernel->requireAuth($this->endpoint);
         return $next($kernel);
-    }
-
-    /**
-     * Returns the name of the middleware.
-     * @return string The name of the middelware.
-     */
-    public static function name(): string
-    {
-        return self::NAME;
     }
 }

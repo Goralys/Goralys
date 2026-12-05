@@ -28,7 +28,7 @@ final class GoralysRouter implements RouterInterface
     private GoralysKernel $kernel; // router should be the only class with this dependency.
 
     /** @var array<string, class-string<MiddlewareInterface>>  */
-    private array $middlewaresMap = [];
+    private array $middlewaresMap;
 
     private ?array $knownFormIds = null;
 
@@ -58,7 +58,7 @@ final class GoralysRouter implements RouterInterface
         if (!array_key_exists($method, $routes) || !array_key_exists($path, $routes[$method])) {
             $this->kernel->logger->fatal(
                 LoggerInitiator::APP,
-                "Unknow route $method $path, known:\n" . $this->formatKnownRoutes($routes),
+                "Unknown route $method $path, known:\n" . $this->formatKnownRoutes($routes),
             );
             $this->kernel->response(404)->http();
         }
@@ -116,6 +116,9 @@ final class GoralysRouter implements RouterInterface
             $resolved[] = new $class($path, ...$middleware->params);
         }
 
+        // higher priority should run first
+        usort($resolved, fn (MiddlewareInterface $a, MiddlewareInterface $b): int => $b::PRIORITY <=> $a::PRIORITY);
+
         return $resolved;
     }
 
@@ -155,7 +158,7 @@ final class GoralysRouter implements RouterInterface
      */
     private function pipeline(array $middlewares, callable $destination): mixed
     {
-        $p = array_reduce($middlewares, function ($next, $mw) {
+        $p = array_reduce(array_reverse($middlewares), function ($next, $mw) {
             return function () use ($mw, $next) {
                 return $mw->handle($this->kernel, $next);
             };

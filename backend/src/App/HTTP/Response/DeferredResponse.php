@@ -128,14 +128,16 @@ final class DeferredResponse implements Interfaces\DeferredResponseInterface
             );
         }
         if (Context::$CURRENT->app->mode === ToastMode::FLASH) {
-            http_response_code(302);
+            $fromFetch = isset($_SERVER['HTTP_X_GORALYS_CLIENT']); // a browser navigation cannot set custom headers
+            $status = ($fromFetch && $this->code >= 400) ? $this->code : 302;
+            http_response_code($status);
             $this->controller->responder->sendToast($this->toast, $this->action ?? "");
-            error_log("KERNEL - 3: redirecting to: " . $this->toast->redirect ?? "NONE");
-            if (Context::$CURRENT->app->client === Client::WEB && $this->toast->redirect) {
-                header("Location: " . $this->toast->redirect);
-                $this->json->send($this->data ?? [], 302);
-            } elseif (Context::$CURRENT->app->client === Client::MOBILE && $this->toast->redirect) {
-                $this->json->send(array_merge(["redirect" => $this->toast->redirect], $this->data ?? []), 302);
+
+            if ($this->toast->redirect) {
+                if (Context::$CURRENT->app->client === Client::WEB) {
+                    header("Location: " . $this->toast->redirect);
+                }
+                $this->json->send(array_merge(["redirect" => $this->toast->redirect], $this->data ?? []), $status);
             }
             exit;
         }

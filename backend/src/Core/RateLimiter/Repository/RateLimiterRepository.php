@@ -46,7 +46,7 @@ class RateLimiterRepository implements RateLimiterRepositoryInterface
             select
                 count, created, 
                 greatest(0, timestampdiff(second, now(), ban_until)) AS ban_for,
-                timestampdiff(second, now(), last_zero) as since_last_zero
+                timestampdiff(second, last_zero, now()) as since_last_zero
             from rate_limits where token = ?
             limit 1",
             "s",
@@ -68,9 +68,10 @@ class RateLimiterRepository implements RateLimiterRepositoryInterface
      */
     public function increment(int $count = 1): void
     {
+        // we guard against negative increments by using max(count + n, 0) as the new count
         $this->db->run(
             "
-            insert into rate_limits (token, ban_until) values (?, null)
+            insert into rate_limits (token, count) values (?, 1)
             on duplicate key update count = greatest(count + ?, 0)
             ",
             "si",
@@ -104,7 +105,7 @@ class RateLimiterRepository implements RateLimiterRepositoryInterface
     public function ban(int $for): void
     {
         $this->db->run(
-            "update rate_limits set ban_until = timestampadd(second, now(), ?) where token = ?",
+            "update rate_limits set ban_until = timestampadd(second, ?, now()) where token = ?",
             "is",
             $for,
             $this->key

@@ -7,6 +7,7 @@
 
 namespace Goralys\App\HTTP\Middleware;
 
+use Goralys\App\HTTP\Middleware\Interface\MiddlewareInterface;
 use Goralys\Kernel\GoralysKernel;
 use Throwable;
 
@@ -14,9 +15,9 @@ use Throwable;
  * Middleware that opens the database connection before a route handler runs.
  * Optionally wraps the handler in a database transaction that is committed on success or rolled back on exception.
  */
-final class DbMiddleware implements Interface\MiddlewareInterface
+final class DbMiddleware implements MiddlewareInterface
 {
-    private const string NAME = "db";
+    public const string NAME = "db";
     private const string TRANSACTION = 'transaction';
     private array $options;
 
@@ -76,14 +77,5 @@ final class DbMiddleware implements Interface\MiddlewareInterface
     public static function transaction(): array
     {
         return [self::NAME, [self::TRANSACTION]];
-    }
-
-    /**
-     * Returns the name of the middleware.
-     * @return string The name of the middelware.
-     */
-    public static function name(): string
-    {
-        return self::NAME;
     }
 }

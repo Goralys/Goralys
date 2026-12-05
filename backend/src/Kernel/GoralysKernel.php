@@ -792,6 +792,7 @@ class GoralysKernel
     ): void {
         $this->connect();
         if (!$this->rateLimiter->forwardRequest($endpoint)) {
+            $this->logger->info(LoggerInitiator::KERNEL, "Rate limit exceeded for endpoint $endpoint");
             $this->deferredResponse(429)->toast(ToastType::WARNING, "Limite atteinte", $message)
                 ->redirect($redirect)
                 ->send();

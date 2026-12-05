@@ -17,7 +17,7 @@ use Goralys\Kernel\GoralysKernel;
  */
 final class RoleMiddleware implements MiddlewareInterface
 {
-    private const string NAME = "role";
+    public const string NAME = "role";
     private UserRole $role;
     private bool $strict;
 
@@ -52,14 +52,5 @@ final class RoleMiddleware implements MiddlewareInterface
     {
         $kernel->requireRole($this->role, $this->strict);
         return $next($kernel);
-    }
-
-    /**
-     * Returns the name of the middleware.
-     * @return string The name of the middelware.
-     */
-    public static function name(): string
-    {
-        return self::NAME;
     }
 }

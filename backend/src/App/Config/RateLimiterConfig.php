@@ -9,6 +9,7 @@ namespace Goralys\App\Config;
 
 use Goralys\App\Config\Data\RateLimit;
 use Goralys\App\Config\Data\RateLimitTimeMethod;
+use Goralys\App\RateLimiter\RateLimiter;
 
 /**
  * Configuration for the rate limiter.
@@ -24,24 +25,24 @@ final class RateLimiterConfig
     public static function getRateLimits(): array
     {
         return [
-            'login' => new RateLimit(3, 60, RateLimitTimeMethod::EXPONENTIAL, 5),
-            'register' => new RateLimit(5, 180, RateLimitTimeMethod::LINEAR, 3),
-            'flash-toast' => new RateLimit(100, 60, RateLimitTimeMethod::CONSTANT),
-            'csrf-create' => new RateLimit(75, 60, RateLimitTimeMethod::CONSTANT),
+            RateLimiter::ISSUANCE_NAME => new RateLimit(
+                250,
+                60,
+                RateLimitTimeMethod::CONSTANT,
+                penaltySeconds: 600,
+                pureMultiplier: 1
+            ),
 
-            'admin-panel' => new RateLimit(3, 90, RateLimitTimeMethod::CONSTANT),
-            'admin-fetch' => new RateLimit(15, 90, RateLimitTimeMethod::CONSTANT),
+            'login' => new RateLimit(3, 60, RateLimitTimeMethod::EXPONENTIAL, 5, pureMultiplier: 15),
+            'register' => new RateLimit(5, 180, RateLimitTimeMethod::LINEAR, 3, pureMultiplier: 20),
+            'flash-toast' => new RateLimit(100, 60, RateLimitTimeMethod::CONSTANT, pureMultiplier: 10),
+            'csrf-create' => new RateLimit(75, 60, RateLimitTimeMethod::CONSTANT, pureMultiplier: 10),
+            'subject-update' => new RateLimit(25, 60, RateLimitTimeMethod::CONSTANT, pureMultiplier: 10),
 
-            'support-ticker' => new RateLimit(1, 60 * 10, RateLimitTimeMethod::CONSTANT),
-
-            'subject-update' => new RateLimit(25, 60, RateLimitTimeMethod::CONSTANT),
-            'export-subjects' => new RateLimit(1, 60 * 1.5, RateLimitTimeMethod::CONSTANT),
-            'import-topics' => new RateLimit(1, 60 * 5, RateLimitTimeMethod::CONSTANT),
-            'delete-topics' => new RateLimit(1, 60 * 5, RateLimitTimeMethod::CONSTANT),
-
-            'delete-users' => new RateLimit(1, 60 * 5, RateLimitTimeMethod::CONSTANT),
-
-            'get-high-school-token' => new RateLimit(5, 60 * 5, RateLimitTimeMethod::CONSTANT),
+            'export-subjects' => new RateLimit(1, 90, RateLimitTimeMethod::CONSTANT),
+            'delete-topics' => new RateLimit(1, 300, RateLimitTimeMethod::CONSTANT, pureMultiplier: 3),
+            'import-topics' => new RateLimit(1, 300, RateLimitTimeMethod::CONSTANT, pureMultiplier: 3),
+            'delete-users' => new RateLimit(1, 300, RateLimitTimeMethod::CONSTANT, pureMultiplier: 3),
         ];
     }
 }

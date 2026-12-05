@@ -16,6 +16,13 @@ use Goralys\Kernel\GoralysKernel;
  */
 interface MiddlewareInterface extends Discoverable
 {
+    public const string NAME = "unknown";
+
+    /**
+     * Higher priority runs first
+     */
+    public const int PRIORITY = -1;
+
     /**
      * @param string $route The matched route path.
      * @param mixed ...$params Optional parameters passed from the route definition.
@@ -29,10 +36,4 @@ interface MiddlewareInterface extends Discoverable
      * @return mixed The response produced by the pipeline.
      */
     public function handle(GoralysKernel $kernel, callable $next): mixed;
-
-    /**
-     * Returns the name of the middleware.
-     * @return string The name of the middelware.
-     */
-    public static function name(): string;
 }

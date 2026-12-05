@@ -5,8 +5,7 @@ namespace Goralys\App\Cache\Interfaces;
 interface Discoverable
 {
     /**
-     * Returns the name to use when discovering the class.
-     * @return string The name of the class.
+     * The name of the class to discover.
      */
-    public static function name(): string;
+    public const string NAME = "unknown";
 }

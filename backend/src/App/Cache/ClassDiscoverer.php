@@ -91,7 +91,7 @@ class ClassDiscoverer
                     continue;
                 }
 
-                $name = $class::name();
+                $name = $class::NAME;
                 $map[$name] = $class;
             } catch (Throwable $e) {
                 self::$logger->warning(LoggerInitiator::APP, "Error during interface check: {$e->getMessage()}.");

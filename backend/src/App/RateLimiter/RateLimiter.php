@@ -20,13 +20,13 @@ use Goralys\Shared\Config\GoralysConfig as Config;
 use Random\RandomException;
 
 /**
- * File-based rate limiter that tracks request counts per IP address.
+ * DB-backed rate limiter that tracks request count for both specific client and shared IPs.
  * Supports constant, linear, and exponential back-off penalty windows.
  */
 final class RateLimiter
 {
     private const string ALGO = "sha256";
-    private const int PURE_MULTIPLIER = 5;
+    public const string ISSUANCE_NAME = "token-issue";
 
     private static bool $IS_ACCOUNTED = true;
     private LoggerInterface $logger;
@@ -76,16 +76,40 @@ final class RateLimiter
         }
 
         $rate = RateLimiterConfig::getRateLimits()[$endpoint] ?? new RateLimit(...RateLimiterConfig::GENERAL);
-        $limit = $rate->maxRequests;
-        $period = $rate->timeWindowSeconds;
+
+        // we check for the full length token only for requests with a token, for token less ones, we only check it
+        // against the ip bucket limit
+        $ip = $this->resolveToken(true);
+        if (!$this->forwardToken($ip, $endpoint, $rate)) {
+            return false;
+        }
 
         $token = $this->resolveToken();
-        $this->repo->select($token->token, $endpoint);
-        $this->repo->increment();
+        return $this->forwardToken($token, $endpoint, $rate);
+    }
+
+    /**
+     * Checks if a given token should be forwarded for the current request.
+     * @param ?ClientToken $token The token to check.
+     * @param string $endpoint The endpoint of the current request.
+     * @param RateLimit $rate The limit for the current endpoint.
+     * @return bool Wether the check was sucessful.
+     */
+    private function forwardToken(?ClientToken $token, string $endpoint, RateLimit $rate): bool
+    {
+        if (!$token) {
+            return false;
+        }
 
         if (!self::checkToken($token)) {
             return false;
         }
+
+        $limit = $rate->maxRequests * ($token->isPure ? $rate->pureMultiplier : 1);
+        $period = $rate->timeWindowSeconds;
+
+        $this->repo->select($token->token, $endpoint);
+        $this->repo->increment();
 
         $info = $this->repo->getInfo();
         $count = $info->count;
@@ -107,13 +131,13 @@ final class RateLimiter
             // We only write the new data if the request should be accounted for rate limiting.
             // For example, a successful login request is not accounted for.
             $this->repo->select($token->token, $endpoint);
-            if (!self::$IS_ACCOUNTED) {
+            if (!($endpoint === self::ISSUANCE_NAME || self::$IS_ACCOUNTED)) {
                 $this->repo->increment(-1);
             } else {
                 if ($count % $limit === 0 && $count > 0) {
                     $n = min($rate->maxLevels, $failures);
                     $penalty = match ($rate->timeMethod) {
-                        RateLimitTimeMethod::CONSTANT => $period,
+                        RateLimitTimeMethod::CONSTANT => $rate->penaltySeconds ?: $period,
                         RateLimitTimeMethod::LINEAR => $period * $n,
                         RateLimitTimeMethod::EXPONENTIAL => min($period * (2 ** ($n - 1)), 3600), // 1 hour max
                     };
@@ -133,19 +157,37 @@ final class RateLimiter
     /**
      * Resolves a unique token for rate limiting. This includes the generation of a unique rate limiting token,
      * if the random generation fails, the system falls back to ip only.
+     * @param bool $forcePure Wether to return only the pure token (ip only).
      * @return ?ClientToken The token that identifies the current client.
      */
-    private function resolveToken(): ?ClientToken
+    private function resolveToken(bool $forcePure = false): ?ClientToken
     {
         try {
-            $ip = $_SERVER['REMOTE_ADDR'];
+            $ip = $_SERVER['REMOTE_ADDR'] ?? '';
             if (!filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4 | FILTER_FLAG_IPV6)) {
                 $this->logger->warning(LoggerInitiator::APP, "Invalid IP address encountered: $ip");
                 return null;
             }
 
+            $pure = new ClientToken("ip>>" . self::ipKey($ip), $ip, true);
+            if ($forcePure) {
+                return $pure;
+            }
+
             $token = $_COOKIE[Config::COOKIES::RATE_LIMITER_TOKEN] ?? null;
-            if (!$token) {
+            if (!$token || !self::checkToken(new ClientToken("$ip>>$token", $ip, false))) {
+                // issuance check
+                $issue = $pure;
+                if (
+                    !$this->forwardToken(
+                        $issue,
+                        self::ISSUANCE_NAME,
+                        RateLimiterConfig::getRateLimits()[self::ISSUANCE_NAME]
+                    )
+                ) {
+                    return null; // budget exceeded, try again later I guess...
+                }
+
                 $base = bin2hex(random_bytes(4));
                 $token = hash_hmac(self::ALGO, CurrentSchool::$CODE . $base, CurrentSchool::$SECRET) . ">>$base";
                 Cookies::set(Config::COOKIES::RATE_LIMITER_TOKEN, $token, 3600 * 24 * 30);
@@ -153,7 +195,7 @@ final class RateLimiter
 
             return new ClientToken("$ip>>$token", $ip, false);
         } catch (RandomException) {
-            return !!$ip ? new ClientToken($ip, $ip, true) : null;
+            return !!$ip ? ($pure ?? null) : null;
         }
     }
 
@@ -165,7 +207,7 @@ final class RateLimiter
     private static function checkToken(ClientToken $ct): bool
     {
         if ($ct->isPure) {
-            return false;
+            return true;
         }
 
         $t = $ct->token;
@@ -178,5 +220,23 @@ final class RateLimiter
         [, $hash, $id] = $data;
         $check = hash_hmac(self::ALGO, CurrentSchool::$CODE . $id, CurrentSchool::$SECRET);
         return hash_equals($check, $hash);
+    }
+
+
+    /**
+     * Gives a fixed length key for each ip. It automatically truncates IPv6 by grouping them by /64
+     * @param string $ip The full length ip.
+     * @return ?string The fixed length key, null if the ip was not valid.
+     */
+    private static function ipKey(string $ip): ?string
+    {
+        $bin = inet_pton($ip);
+        if ($bin === false) {
+            return null;
+        }
+        if (strlen($bin) === 16) {
+            $bin = substr($bin, 0, 8);   // IPv6: group by /64
+        }
+        return bin2hex($bin);   // fixed length
     }
 }
