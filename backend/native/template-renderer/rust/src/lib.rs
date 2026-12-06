@@ -1,4 +1,3 @@
-#![cfg_attr(windows, feature(abi_vectorcall))]
 mod font;
 mod input;
 mod slots;
@@ -11,7 +10,6 @@ use crate::slots::{Kind, add_slot_ops, compute_slots_pos, parse_p_slots, parse_s
 use crate::types::GResult;
 use base64::{Engine as _, engine::general_purpose};
 use chrono::Datelike;
-use ext_php_rs::prelude::*;
 use ironpress::{HtmlConverter, PageSize};
 use lopdf::Document;
 use lopdf::content::{Content, Operation};
@@ -228,31 +226,4 @@ pub fn render_overlay(path: String) -> GResult<()> {
     })?;
 
     Ok(())
-}
-
-/// Exports all jobs from a given JSON file.
-///
-/// @param string $path The file containing the jobs to export.
-///
-/// @return void
-#[php_function]
-pub fn export_jobs_from(path: String) -> PhpResult<()> {
-    render_overlay(path).map_err(|e| e.to_string().into())
-}
-
-/// Gives you a nice greeting.
-///
-/// @param string $name Your name.
-///
-/// @return string A kind message for you.
-#[php_function]
-pub fn hello(name: String) -> String {
-    format!("Hello, {} !", name)
-}
-
-#[php_module]
-pub fn module(module: ModuleBuilder) -> ModuleBuilder {
-    module
-        .function(wrap_function!(export_jobs_from))
-        .function(wrap_function!(hello))
 }

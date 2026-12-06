@@ -84,4 +84,16 @@ final class StringUtils
     {
         return substr($_s, 0, $n) . str_repeat('*', max($min, strlen($_s) - rand($min, $max) - $n));
     }
+
+
+    /**
+     * Removes dangerous characters from a string and sanitize it.
+     * @param string $s The string to sanitize
+     * @return string The sanitized string, if the result is empty, it returns "_" as a placeholder.
+     */
+    public static function safeForPath(string $s): string
+    {
+        $result = trim(preg_replace("/[A-Za-z0-9_.\-]/", '', self::sanitize($s)), ". ");
+        return strlen($result) === 0 ? "_" : $result;
+    }
 }

@@ -37,6 +37,7 @@ use Goralys\Shared\Config\GoralysConfig;
 use Goralys\Shared\Config\SubjectsExportConfig as Config;
 use Goralys\Shared\Exception\GoralysRuntimeException;
 use Goralys\Shared\Exception\User\UserNotFoundException;
+use Goralys\Shared\Lib\GoralysLib as Lib;
 use ZipArchive;
 
 /**
@@ -178,7 +179,7 @@ final class SubjectsController
      * Exports all subjects in the given collection.
      * @param SubjectsCollection $subjects The subjects to export.
      * @return string The path to the generated zip file.
-     * @throws GoralysRuntimeException If the zip export goes wrong.
+     * @throws GoralysRuntimeException|DateMalformedStringException|UserNotFoundException If the zip export goes wrong.
      */
     public function exportAll(SubjectsCollection $subjects, array &$time): string
     {
@@ -201,9 +202,13 @@ final class SubjectsController
 
         $time['setup'] = hrtime(true);
         foreach ($grouped as $s) {
-            $filename = Config::EXPORT_BASE_NAME . date("Y") . "-" . $s->student->classroom . " - "
-                        . $s->student->fullName->reversed() . ".pdf";
-            $filePath = Config::EXPORT_BASE_DIR . $s->exportSuffix . $filename;
+            $filename = Config::EXPORT_BASE_NAME . date("Y") . "-" . Lib::STRING::safeForPath($s->student->classroom)
+                    . " - " . Lib::STRING::safeForPath($s->student->fullName->reversed());
+            $filePath = Config::EXPORT_BASE_DIR . $s->exportSuffix . $filename . ".pdf";
+
+            if (!str_starts_with($filePath, rtrim(Config::EXPORT_BASE_DIR, '/') . '/')) {
+                continue;
+            }
 
             $this->renderer->addToBatch($batch, $s, $filePath);
 
@@ -225,7 +230,9 @@ final class SubjectsController
      * Groups the given subjects by students.
      * @param SubjectsCollection $subjects The subjects to group.
      * @return StudentSubjectsDTO[] The students associated with their subjects.
+     * @throws DateMalformedStringException If date resolution fails.
      * @throws GoralysRuntimeException If the username resolution fails.
+     * @throws UserNotFoundException If one of the students does not exist
      */
     private function groupByStudents(SubjectsCollection $subjects): array
     {
@@ -235,48 +242,44 @@ final class SubjectsController
             $grouped[$this->usernameManager->get($subject->studentUsernameToken)][] = $subject;
         }
 
-        return $grouped
-                    |> array_keys(...)
-                    |> (fn($x) => array_map(
-                        /**
-                         * @param SubjectDTO[] $subjects
-                         * @return StudentSubjectsDTO
-                         * @throws GoralysRuntimeException|UserNotFoundException
-                         */
-                        function (string $username, array $subjects) {
+        return array_map(
+            /**
+             * @param SubjectDTO[] $subjects
+             * @return StudentSubjectsDTO
+             * @throws GoralysRuntimeException|UserNotFoundException
+             */
+            function (string $username, array $subjects) {
+                $specialities = [];
+                $teacherMissing = false;
+                foreach ($subjects as $subject) {
+                    $teacherUsername =  $this->usernameManager->get($subject->teacherUsernameToken);
+                    $teacherName = $this->usernameManager->bucket->fullName($teacherUsername);
+                    // Use reversed formatted name (J. DOE instead of DOE J.) for consistency
+                    // between 'real' users (DB names) and 'virtual' users (formatted names)
+                    $specialities[] = new SpecialityDTO(
+                        $teacherName ?? $this->formatter->formatUsername($teacherUsername, true),
+                        $subject->topic,
+                        $subject->topicCode,
+                        $subject->subject,
+                        $subject->lastUpdatedAt ?? new DateTime(),
+                        $subject->interdisciplinary,
+                    );
 
-                            $specialities = [];
-                            $teacherMissing = false;
-                            foreach ($subjects as $subject) {
-                                $teacherUsername =  $this->usernameManager->get($subject->teacherUsernameToken);
-                                $teacherName = $this->usernameManager->bucket->fullName($teacherUsername);
-                                // Use reversed formatted name (J. DOE instead of DOE J.) for consistency
-                                // between 'real' users (DB names) and 'virtual' users (formatted names)
-                                $specialities[] = new SpecialityDTO(
-                                    $teacherName ?? $this->formatter->formatUsername($teacherUsername, true),
-                                    $subject->topic,
-                                    $subject->topicCode,
-                                    $subject->subject,
-                                    $subject->lastUpdatedAt ?? new DateTime(),
-                                    $subject->interdisciplinary,
-                                );
-
-                                if (!$teacherName) {
-                                    $teacherMissing = true;
-                                }
-                            }
-                            $student = $this->repo->getStudentInfo($username);
-                            return new StudentSubjectsDTO(
-                                $student,
-                                $specialities,
-                                $student->classroom . DIRECTORY_SEPARATOR
-                                . Config::determineBrokenDir(!$student->fullName, $teacherMissing)
-                            );
-                        },
-                        $x,
-                        $grouped,
-                    ))
-                    |> array_values(...);
+                    if (!$teacherName) {
+                        $teacherMissing = true;
+                    }
+                }
+                $student = $this->repo->getStudentInfo($username);
+                return new StudentSubjectsDTO(
+                    $student,
+                    $specialities,
+                    $student->classroom . DIRECTORY_SEPARATOR
+                    . Config::determineBrokenDir(!$student->fullName, $teacherMissing)
+                );
+            },
+            array_keys($grouped),
+            $grouped,
+        );
     }
 
     /**

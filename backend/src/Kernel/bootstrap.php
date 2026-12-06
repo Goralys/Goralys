@@ -157,33 +157,8 @@ function bootstrapAPI(GoralysKernel $kernel): void
 
     error_log("BOOTSTRAP - 1: " . $_SERVER['REQUEST_METHOD'] . " " . $_SERVER['REQUEST_URI']);
 
-    // Check if the user agent from the client is valid
-    error_log("BOOTSTRAP - 2: UA check, current_id=" . ($_SESSION[GoralysConfig::SESSION::ID] ?? 'none')
-        . ", UA=" . ($_SERVER['HTTP_USER_AGENT'] ?? 'none'));
-    $whiteListUA = ["node"];
     if (isset($_SESSION[GoralysConfig::SESSION::ID])) {
-        $userAgent = $_SERVER['HTTP_USER_AGENT'] ?? null;
-        $shouldCheck = true;
-
-        foreach ($whiteListUA as $uaPattern) {
-            if (str_starts_with($userAgent, $uaPattern)) {
-                $shouldCheck = false;
-                error_log("Skipping check for UA: " . $userAgent);
-                break;
-            }
-        }
-
-        if ($userAgent !== null && $shouldCheck) {
-            $ua = $_SESSION['ua'] ?? null;
-            $uaHash = hash("sha256", $userAgent);
-
-            if (!$ua || $uaHash !== $ua) {
-                session_unset();
-                session_destroy();
-                $kernel->response(401)->http();
-            }
-        }
-        error_log("BOOTSTRAP - 3: Regen check "
+        error_log("BOOTSTRAP - 2: Regen check "
             . (!isset($_SESSION['regen_time']) || time() - $_SESSION['regen_time'] > $kernel->getSessionLifetime()
             ? 'true' : 'false'));
         if (!isset($_SESSION['regen_time']) || time() - $_SESSION['regen_time'] > $kernel->getSessionLifetime()) {
@@ -192,7 +167,7 @@ function bootstrapAPI(GoralysKernel $kernel): void
         }
     }
 
-    error_log("BOOTSTRAP - 4: Done");
+    error_log("BOOTSTRAP - 3: Done");
 }
 
 // --------------- Kernel Init --------------- //
