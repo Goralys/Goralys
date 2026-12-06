@@ -40,10 +40,10 @@ final class GetAuditService
 
         while ($row = $result->fetch_assoc()) {
             $c->addAction(new AuditAction(
-                $row['id'],
                 $row['initiator'],
                 AuditActionType::from($row['action_type']),
                 $row['action_description'],
+                $row['id'],
                 new DateTime($row['action_at'])
             ));
         }

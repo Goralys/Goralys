@@ -39,6 +39,7 @@ function loadPreBootEnv(): EnvService
  */
 function setSecurityHeaders(): void
 {
+    header_remove('X-Powered-By'); // avoid exposing php version
     header("X-Content-Type-Options: nosniff");
     header("Referrer-Policy: no-referrer");
     header("Content-Security-Policy: default-src 'none'; frame-ancestors 'none'");
@@ -66,7 +67,7 @@ function isAllowedOrigin(string $origin, EnvService $env): bool
         $escapedDomain = preg_quote($masterDomain, '/');
 
         // http(s)://[sub-domain.]master-domain[:port]
-        $isDev = $env->getByKey("GORALYS_ENV") === "dev";
+        $isDev = $env->getByKey("GORALYS_ENVIRONMENT") === "dev";
         $pattern = '/^https?:\/\/([a-z0-9]+\.)?' . $escapedDomain . '(:\d+)?\z/i';
         if (!$isDev) {
             $pattern = '/^https:\/\/([a-z0-9]+\.)?' . $escapedDomain . '\z/i';
@@ -195,6 +196,7 @@ function bootstrapAPI(GoralysKernel $kernel): void
  */
 function bootKernel(): GoralysKernel
 {
+    setSecurityHeaders();
     $env = loadPreBootEnv();
     $uri = parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH);
 

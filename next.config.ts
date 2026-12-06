@@ -19,6 +19,8 @@ const nextConfig: NextConfig = {
     experimental: {
         cpus: 1,
     },
+    poweredByHeader: false,
+    allowedDevOrigins: ["0492554k.goralys.test"],
     headers: async () => {
         return [
             {

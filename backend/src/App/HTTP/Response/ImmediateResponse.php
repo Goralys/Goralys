@@ -92,6 +92,7 @@ final class ImmediateResponse implements ImmediateResponseInterface
             $json = json_encode($data);
             $size = $json !== false ? strlen($json) : 0;
 
+            http_response_code($this->code);
             $this->json->send($data);
             $this->logger->info(LoggerInitiator::APP, "Successfully sent JSON (size: $size)");
             if ($size < 250) {
@@ -105,7 +106,6 @@ final class ImmediateResponse implements ImmediateResponseInterface
                     "Post response callback failed. \n Error: " . $e->getMessage(),
                 );
             }
-            http_response_code($this->code);
             exit;
         } catch (Throwable $e) {
             $this->logger->error(
