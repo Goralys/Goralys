@@ -613,6 +613,26 @@ class GoralysKernel
     {
         set_exception_handler([$this, 'exceptionHandler']);
         set_error_handler([$this, 'errorHandler']);
+
+        register_shutdown_function(
+            function () {
+                if (!$this->loggerInitiated) {
+                    $this->logger = new PanicLogger();
+                }
+
+                $e = error_get_last();
+                if (!($e && $e["type"] & (E_ERROR | E_PARSE | E_CORE_ERROR | E_COMPILE_ERROR))) {
+                    return;
+                }
+                $this->logger->fatal(
+                    LoggerInitiator::KERNEL,
+                    "Fatal error encountered at {$e["file"]}:{$e["line"]} (severity: {$e["type"]}): " . $e["message"]
+                );
+                if (!headers_sent()) {
+                    http_response_code(500);
+                }
+            }
+        );
     }
 
     /**
@@ -646,13 +666,20 @@ class GoralysKernel
      */
     public function errorHandler(int $severity, string $message, string $file, int $line): void
     {
+        if (!(error_reporting() & $severity)) {
+            return;
+        }
+
         $this->logger->warning(
             LoggerInitiator::APP,
             "PHP Error (severity $severity) : $message — $file:$line",
         );
 
         // Ignore non-fatal errors
-        if (!in_array($severity, [E_ERROR, E_USER_ERROR, E_CORE_ERROR, E_COMPILE_ERROR, E_RECOVERABLE_ERROR])) {
+        if (
+            !in_array($severity, [E_USER_ERROR, E_RECOVERABLE_ERROR])
+            && !(Context::$CURRENT && Context::$CURRENT?->app->isDev)
+        ) {
             return;
         }
 

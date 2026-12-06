@@ -34,6 +34,19 @@ function loadPreBootEnv(): EnvService
 // ----------- API bootstrap method ---------- //
 
 /**
+ * Sets basic headers to strengthen overall security
+ * @return void
+ */
+function setSecurityHeaders(): void
+{
+    header("X-Content-Type-Options: nosniff");
+    header("Referrer-Policy: no-referrer");
+    header("Content-Security-Policy: default-src 'none'; frame-ancestors 'none'");
+    header("Cache-Control: no-store");
+    header("Strict-Transport-Security: max-age=86400");
+}
+
+/**
  * Checks whether a given origin is allowed to talk to the API.
  * Relies solely on MASTER_DOMAIN (and the ALLOWED_DOMAINS fallback) — never on the
  * high-school-token, since preflight (OPTIONS) requests never carry it.
@@ -52,8 +65,12 @@ function isAllowedOrigin(string $origin, EnvService $env): bool
     if ($masterDomain !== '') {
         $escapedDomain = preg_quote($masterDomain, '/');
 
-        // http(s)://[sous-domaine.]master-domain[:port]
-        $pattern = '/^https?:\/\/([a-z0-9]+\.)?' . $escapedDomain . '(:\d+)?$/i';
+        // http(s)://[sub-domain.]master-domain[:port]
+        $isDev = $env->getByKey("GORALYS_ENV") === "dev";
+        $pattern = '/^https?:\/\/([a-z0-9]+\.)?' . $escapedDomain . '(:\d+)?\z/i';
+        if (!$isDev) {
+            $pattern = '/^https:\/\/([a-z0-9]+\.)?' . $escapedDomain . '\z/i';
+        }
 
         if (preg_match($pattern, $origin)) {
             return true;
@@ -78,11 +95,11 @@ function setCorsHeaders(EnvService $env): void
 
     error_log("CORS - 1: request origin=" . ($origin !== '' ? $origin : 'none'));
 
+    header('Vary: Origin');
     if (isAllowedOrigin($origin, $env)) {
         error_log("CORS - 2: origin ALLOWED");
         header("Access-Control-Allow-Origin: $origin");
         header('Access-Control-Allow-Credentials: true');
-        header('Vary: Origin');
     } else {
         error_log("CORS - 2: origin REJECTED");
     }
