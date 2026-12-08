@@ -168,14 +168,15 @@ final class RateLimiter
                 $this->logger->warning(LoggerInitiator::APP, "Invalid IP address encountered: $ip");
                 return null;
             }
+            $ik = self::ipKey($ip);
 
-            $pure = new ClientToken("ip>>" . self::ipKey($ip), $ip, true);
+            $pure = new ClientToken("ip>>" . $ik, $ip, true);
             if ($forcePure) {
                 return $pure;
             }
 
             $token = $_COOKIE[Config::COOKIES::RATE_LIMITER_TOKEN] ?? null;
-            if (!$token || !self::checkToken(new ClientToken("$ip>>$token", $ip, false))) {
+            if (!$token || !self::checkToken(new ClientToken("$ik>>$token", $ip, false))) {
                 // issuance check
                 $issue = $pure;
                 if (
@@ -193,7 +194,7 @@ final class RateLimiter
                 Cookies::set(Config::COOKIES::RATE_LIMITER_TOKEN, $token, 3600 * 24 * 30);
             }
 
-            return new ClientToken("$ip>>$token", $ip, false);
+            return new ClientToken("$ik>>$token", $ip, false);
         } catch (RandomException) {
             return !!$ip ? ($pure ?? null) : null;
         }
