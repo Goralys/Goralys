@@ -25,6 +25,7 @@ final class UsernameTable
     private static array $table = [];
     /** @var array<string, array{name: string, isAdmin: bool}> */
     private static array $reverse = [];
+    public static bool $forceWrites = false;
 
     public function __construct()
     {
@@ -37,7 +38,7 @@ final class UsernameTable
      */
     public function reloadCache(): void
     {
-        if (Context::$CURRENT->app->isPublic) {
+        if (Context::$CURRENT->app->isPublic && !self::$forceWrites) {
             return;
         }
 
@@ -157,7 +158,7 @@ final class UsernameTable
      */
     public function writePool(array $contents): bool
     {
-        if (Context::$CURRENT->app->isPublic) {
+        if (Context::$CURRENT->app->isPublic && !self::$forceWrites) {
             return true;
         }
 

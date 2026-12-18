@@ -33,6 +33,9 @@ final class RateLimiterConfig
                 pureMultiplier: 1
             ),
 
+            // this is always behind a shared proxy, hence the high pure multiplier
+            'get-role' => new RateLimit(60, 60, RateLimitTimeMethod::CONSTANT, penaltySeconds: 120, pureMultiplier: 75),
+
             'login' => new RateLimit(3, 60, RateLimitTimeMethod::EXPONENTIAL, 5, pureMultiplier: 15),
             'register' => new RateLimit(5, 180, RateLimitTimeMethod::LINEAR, 3, pureMultiplier: 20),
             'flash-toast' => new RateLimit(100, 60, RateLimitTimeMethod::CONSTANT, pureMultiplier: 10),
