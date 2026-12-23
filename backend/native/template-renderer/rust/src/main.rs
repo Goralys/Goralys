@@ -3,7 +3,7 @@ use goralys_template_renderer::{build_metadata, render_overlay};
 use std::env;
 use std::process::exit;
 
-fn main() -> GResult<()> {
+fn run() -> GResult<()> {
     // small cli feature
 
     let show_available = || {
@@ -38,5 +38,21 @@ fn main() -> GResult<()> {
         eprintln!("Unknown command {}", cmd);
         show_available();
         exit(1);
+    }
+}
+
+fn main() {
+    let worker = std::thread::Builder::new()
+        .stack_size(32 * 1024 * 1024) // 32 MB stack size, avoid stack overflow
+        .spawn(|| {
+            if let Err(e) = run() {
+                eprintln!("Error: {}", e);
+                exit(1)
+            }
+        })
+        .expect("failed to spawn thread");
+
+    if worker.join().is_err() {
+        exit(101)
     }
 }

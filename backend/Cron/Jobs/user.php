@@ -2,9 +2,13 @@
 
 use Goralys\App\Cron\Cron;
 use Goralys\App\Cron\Options\DbOption;
+use Goralys\App\User\Data\UsernameTable;
 use Goralys\Kernel\GoralysKernel;
 
-Cron::job("sync-usernames", fn (GoralysKernel $kernel) => $kernel->users->syncUsernames())
+Cron::job("sync-usernames", function (GoralysKernel $kernel) {
+    UsernameTable::forceCacheUse();
+    $kernel->users->syncUsernames();
+})
     ->option(...DbOption::connect())
     ->schedule()
     ->weekly()

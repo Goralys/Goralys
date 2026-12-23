@@ -25,7 +25,7 @@ final class UsernameTable
     private static array $table = [];
     /** @var array<string, array{name: string, isAdmin: bool}> */
     private static array $reverse = [];
-    public static bool $forceWrites = false;
+    private static bool $forceCacheUse = false;
 
     public function __construct()
     {
@@ -38,7 +38,7 @@ final class UsernameTable
      */
     public function reloadCache(): void
     {
-        if (Context::$CURRENT->app->isPublic && !self::$forceWrites) {
+        if (Context::$CURRENT->app->isPublic && !self::$forceCacheUse) {
             return;
         }
 
@@ -154,11 +154,11 @@ final class UsernameTable
      * Writes the provided usernames and names couples to the pool (username list file).
      * @param array<string, string> $contents The usernames associated with the full name of the user
      * (username = key and fullname = value).
-     * @return bool Wther the write as successful or not.
+     * @return bool Wether the write as successful or not.
      */
     public function writePool(array $contents): bool
     {
-        if (Context::$CURRENT->app->isPublic && !self::$forceWrites) {
+        if (Context::$CURRENT->app->isPublic && !self::$forceCacheUse) {
             return true;
         }
 
@@ -172,6 +172,15 @@ final class UsernameTable
         );
         // pretty print the data to make it human-readable and thus make debugging easier.
         return file_put_contents($filePath, json_encode($contents, JSON_PRETTY_PRINT));
+    }
+
+    /**
+     * Forces the use of disk cache.
+     * @return void
+     */
+    public static function forceCacheUse(): void
+    {
+        self::$forceCacheUse = true;
     }
 
     public function __destruct()

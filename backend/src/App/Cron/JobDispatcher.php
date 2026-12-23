@@ -70,12 +70,17 @@ final class JobDispatcher
                 );
             }
         }
-        $jobs = CronScheduler::getDue($jobs);
+        $jobs = CronScheduler::getDue(
+            $jobs,
+            // somehow works
+            (int) filter_var($this->kernel->env->getByKey("FORCE_CRON_RUN"), FILTER_VALIDATE_BOOL)
+        );
 
         foreach ($jobs as $j) {
             $opt = $this->resolveOptions($j);
             $schools = $this->kernel->highSchools->getAllSchools();
             $ran = false;
+            $this->kernel->logger->debug(LoggerInitiator::CRON, "Running job $j->name..");
             foreach ($schools as $school => $_) {
                 if (Context::$CURRENT->jobs->runOnce) {
                     if ($ran) {
@@ -90,6 +95,11 @@ final class JobDispatcher
                     CurrentSchool::$TOKEN = $this->kernel->highSchools->getTokenForSchool(CurrentSchool::$CODE);
                     CurrentSchool::$SECRET = $this->kernel->highSchools->getSecretForSchool(CurrentSchool::$CODE);
                 }
+                $this->kernel->logger->debug(
+                    LoggerInitiator::CRON,
+                    "Running for school " . CurrentSchool::$CODE . ", run once: "
+                    . (Context::$CURRENT->jobs->runOnce ? "true" : "false")
+                );
 
                 $dest = function () use ($school, $opt, $j) {
                     $this->kernel->run(function () use ($school, $opt, $j) {
@@ -99,6 +109,8 @@ final class JobDispatcher
                 $this->pipeline($school, $opt, $dest);
                 $ran = true;
             }
+
+            $this->kernel->logger->debug(LoggerInitiator::CRON, "Done.");
         }
     }
 

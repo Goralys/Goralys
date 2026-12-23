@@ -6,7 +6,7 @@ use Goralys\Kernel\GoralysKernel;
 
 final readonly class DbOption implements Interfaces\OptionInterface
 {
-    private const string NAME = "db";
+    public const string NAME = "db";
 
     public function __construct(string ...$params)
     {

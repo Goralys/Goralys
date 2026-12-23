@@ -7,7 +7,7 @@ use Goralys\Kernel\GoralysKernel;
 
 final readonly class RunOption implements Interfaces\OptionInterface
 {
-    private const string NAME = "run";
+    public const string NAME = "run";
 
     public function __construct(string ...$params)
     {
@@ -15,6 +15,7 @@ final readonly class RunOption implements Interfaces\OptionInterface
 
     public function handle(string $school, GoralysKernel $kernel, callable $next): void
     {
+        $next($kernel);
     }
 
     /**
