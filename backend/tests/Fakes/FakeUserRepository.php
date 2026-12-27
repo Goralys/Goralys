@@ -261,4 +261,15 @@ class FakeUserRepository implements UserRepositoryInterface
     {
         return [];
     }
+
+    /**
+     * Updates a given user's password inside the database.
+     * @param string $username The username of the target user.
+     * @param string $password The new password.
+     * @return bool Wether the update was successful.
+     */
+    public function updatePassword(string $username, string $password): bool
+    {
+        return $this->updateResult;
+    }
 }

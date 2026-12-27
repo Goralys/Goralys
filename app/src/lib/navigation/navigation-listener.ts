@@ -8,6 +8,7 @@
 import { useEffect } from "react";
 import { onNavigationEvent } from "@goralys/core";
 import { useToast } from "@goralys/ui";
+import { redirect } from "next/navigation";
 
 export function NavigationListener(): null {
     const toast = useToast();
@@ -22,9 +23,9 @@ export function NavigationListener(): null {
                         toastMessage: event.toastMessage,
                     }),
                 );
-                window.location.href = `/errors/teapot?toast=${params}`;
+                redirect(`/errors/teapot?toast=${params}`);
             } else if (event.type === "redirect") {
-                window.location.href = event.url;
+                redirect(event.url);
             }
         });
     }, [toast]);

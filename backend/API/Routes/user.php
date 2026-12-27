@@ -514,7 +514,7 @@ Routes::post('admin/create', function (GoralysKernel $kernel, RequestInterface $
         ->redirect("/admin/admins")
         ->send();
 }, ...RouterOptions::$INPUT::require("first-name", "last-name", "admin-password"))
-    ->middlewares(...MiddlewareSets::adminPanelRoute('create-admin', '/admin/admin'))
+    ->middlewares(...MiddlewareSets::adminPanelRoute('create-admin', '/admin/admins'))
     ->middleware(...DbMiddleware::transaction());
 
 Routes::delete('admin/revoke', function (GoralysKernel $kernel, RequestInterface $request) {
@@ -545,7 +545,7 @@ Routes::delete('admin/revoke', function (GoralysKernel $kernel, RequestInterface
 
     $u = $kernel->usernames->get($request->param("target"));
     Audit::registerAction(
-        AuditActionType::ADD,
+        AuditActionType::DELETE,
         "Révocation de l'administrateur $u"
     );
     $kernel->deferredResponse()->toast(

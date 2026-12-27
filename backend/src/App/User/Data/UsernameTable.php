@@ -26,6 +26,7 @@ final class UsernameTable
     /** @var array<string, array{name: string, isAdmin: bool}> */
     private static array $reverse = [];
     private static bool $forceCacheUse = false;
+    private static bool $dirty = false;
 
     public function __construct()
     {
@@ -113,6 +114,8 @@ final class UsernameTable
                 self::NAME_KEY => $fullName,
                 self::ADMIN_KEY => $role === UserRole::ADMIN
         ];
+
+        self::$dirty = true;
         return self::$table[$fullName . $suffix] = $username;
     }
 
@@ -123,7 +126,7 @@ final class UsernameTable
      */
     public function fullName(string $username): ?FullNameDTO
     {
-        if (!$name = self::$reverse[$username]['name']) {
+        if (!$name = (self::$reverse[$username]['name'] ?? null)) {
             return null;
         }
 
@@ -139,6 +142,8 @@ final class UsernameTable
         $fullName = self::$reverse[$username][self::NAME_KEY];
         unset(self::$table[$fullName]);
         unset(self::$reverse[$username]);
+
+        self::$dirty = true;
         return true;
     }
 
@@ -158,6 +163,10 @@ final class UsernameTable
      */
     public function writePool(array $contents): bool
     {
+        if (!self::$dirty) {
+            return true;
+        }
+
         if (Context::$CURRENT->app->isPublic && !self::$forceCacheUse) {
             return true;
         }
@@ -170,8 +179,11 @@ final class UsernameTable
                     self::ADMIN_KEY => str_contains($username, Config::USER::ADMIN_SUFFIX)
             ]
         );
+
         // pretty print the data to make it human-readable and thus make debugging easier.
-        return file_put_contents($filePath, json_encode($contents, JSON_PRETTY_PRINT));
+        $result = file_put_contents($filePath, json_encode($contents, JSON_PRETTY_PRINT), LOCK_EX);
+        self::$dirty = false;
+        return $result;
     }
 
     /**

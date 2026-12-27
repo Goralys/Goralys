@@ -125,7 +125,7 @@ class GoralysKernel
     private(set) RouterInterface $router;
     private(set) JobDispatcher $jobs;
     private string $rootPath;
-    private RateLimiter $rateLimiter;
+    private(set) RateLimiter $rateLimiter;
     private RequestInterface $request;
     private NativePdfExporter $exporter;
     private int $sessionLifetime;

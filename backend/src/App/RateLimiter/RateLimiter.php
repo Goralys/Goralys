@@ -53,6 +53,16 @@ final class RateLimiter
     }
 
     /**
+     * Purges every limit exceeding a given lifetime.
+     * @param int $lifetime The maximum lifetime.
+     * @return void
+     */
+    public function purge(int $lifetime): void
+    {
+        $this->repo->purge($lifetime);
+    }
+
+    /**
      * This function makes the current request unaccounted for rate limiting.
      * @return void
      */

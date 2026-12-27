@@ -34,6 +34,11 @@ final class Audit
             throw new GoralysLogicError("Cannot create audit action with empty username");
         }
 
-        self::$registeredActions[] = new AuditAction($username, $type, $description, at: new DateTime());
+        self::$registeredActions[] = new AuditAction(
+            $username,
+            $type,
+            mb_substr($description, 0, 128),
+            at: new DateTime()
+        );
     }
 }

@@ -5,8 +5,9 @@ interact at runtime. It is intended as a concise reference for developers workin
 
 ## Requirements
 
-The backend uses a custom-built Rust ffi extension for PHP 8.5: [goralys-template-renderer](native/template-renderer).
-You must compile this extension, copy it to your PHP extension folder, and add it to your `php.ini` config.
+The backend uses a custom-built Rust binary: [goralys-template-renderer](native/template-renderer).
+You must compile this extension, copy it to native/template-renderer/bin/{linux|windows}/x64.
+For now, the backend only resolve x64 architectures, support for other architectures may be added in the future.
 
 ## Overview
 

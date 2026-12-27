@@ -1,5 +1,11 @@
 <?php
 
+// avoid cron run over HTTP
+if (PHP_SAPI !== 'cli') {
+    http_response_code(404);
+    exit;
+}
+
 use Goralys\App\Context\Data\CurrentSchool;
 use Goralys\Kernel\Data\Enums\KernelType;
 use Goralys\Platform\Loader\Services\HighSchoolsService;

@@ -181,7 +181,7 @@ final class SubjectsController
      * @return string The path to the generated zip file.
      * @throws GoralysRuntimeException|DateMalformedStringException|UserNotFoundException If the zip export goes wrong.
      */
-    public function exportAll(SubjectsCollection $subjects, array &$time): string
+    public function exportAll(SubjectsCollection $subjects): string
     {
         $grouped = $this->groupByStudents($subjects);
         $exportedPaths = [];
@@ -200,7 +200,6 @@ final class SubjectsController
             ...$preset,
         ];
 
-        $time['setup'] = hrtime(true);
         foreach ($grouped as $s) {
             $filename = Config::EXPORT_BASE_NAME . date("Y") . "-" . Lib::STRING::safeForPath($s->student->classroom)
                     . " - " . Lib::STRING::safeForPath($s->student->fullName->reversed());
@@ -214,16 +213,12 @@ final class SubjectsController
 
             $exportedPaths[] = $filePath;
         }
-        $time['jobs'] = hrtime(true);
 
         $this->exporter->export(
             $batch,
         );
-        $time['render'] = hrtime(true);
 
-        $r = $this->zipExports($exportedPaths);
-        $time['zip'] = hrtime(true);
-        return $r;
+        return $this->zipExports($exportedPaths);
     }
 
     /**
