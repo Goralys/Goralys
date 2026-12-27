@@ -155,8 +155,6 @@ final class AuthController
 
         $_SESSION['ua'] = hash("sha256", $_SERVER['HTTP_USER_AGENT']);
         $_SESSION['regen_time'] = time();
-
-        $this->logger->debug(LoggerInitiator::APP, "New session: " . print_r($_SESSION, true));
     }
 
     /**

@@ -16,10 +16,6 @@ use Goralys\Shared\Exception\GoralysRuntimeException;
 // ==================================================
 Routes::get('toast/flash', function (GoralysKernel $kernel) {
     try {
-        $kernel->logger->debug(
-            LoggerInitiator::APP,
-            "Attempting to retrieve the flash toast, current session: " . print_r($_SESSION, true),
-        );
         $toast = $kernel->toast->flashService->getToast();
         $kernel->logger->debug(
             LoggerInitiator::APP,

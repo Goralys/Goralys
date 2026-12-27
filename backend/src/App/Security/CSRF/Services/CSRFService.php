@@ -106,10 +106,6 @@ final class CSRFService
                 LoggerInitiator::APP,
                 "Foreign token form id encountered : " . $formId,
             );
-            $this->logger->debug(
-                LoggerInitiator::APP,
-                "Session:\n" . print_r($_SESSION, true)
-            );
             return false;
         }
 

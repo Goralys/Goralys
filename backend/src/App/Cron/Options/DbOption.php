@@ -50,7 +50,19 @@ final readonly class DbOption implements Interfaces\OptionInterface
         return [self::NAME];
     }
 
-    public function onResolve(): void
+    /**
+     * Does nothing
+     * @return void
+     */
+    public function before(): void
+    {
+    }
+
+    /**
+     * Does nothing.
+     * @return void
+     */
+    public function post(): void
     {
     }
 }

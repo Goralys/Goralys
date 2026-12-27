@@ -24,11 +24,11 @@ interface OptionInterface
      * Runs when the option is resolved inside the job dispatcher.
      * @return void
      */
-    public function onResolve(): void;
+    public function before(): void;
 
     /**
-     * Returns the name of the option.
-     * @return string The name of the option.
+     * Runs after the job is finished.
+     * @return void
      */
-    public static function name(): string;
+    public function post(): void;
 }

@@ -54,7 +54,7 @@ class MailContainer implements MailContainerInterface
         $alias = array_key_exists($alias, MailerConfig::ALIASES_DISPLAY_NAME) ? $alias : MailerConfig::BASE_ALIAS;
 
         $account = new MailAccountDTO(
-            $alias . $this->config->domain ?? MailerConfig::MAIL_DOMAIN,
+            $alias . ($this->config->domain ?? MailerConfig::MAIL_DOMAIN),
             MailerConfig::ALIASES_DISPLAY_NAME[$alias]
         );
         $recipients = [$to];

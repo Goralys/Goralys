@@ -46,7 +46,7 @@ final class JobDispatcher
             }
 
             $opt = new $class($option->name, ...$option->params);
-            $opt->onResolve();
+            $opt->before();
             $resolved[] = $opt;
         }
 
@@ -108,6 +108,10 @@ final class JobDispatcher
                 };
                 $this->pipeline($school, $opt, $dest);
                 $ran = true;
+            }
+
+            foreach ($opt as $o) {
+                $o->post();
             }
 
             $this->kernel->logger->debug(LoggerInitiator::CRON, "Done.");

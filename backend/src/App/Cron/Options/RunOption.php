@@ -22,18 +22,9 @@ final readonly class RunOption implements Interfaces\OptionInterface
      * Sets the jobs to run only once.
      * @return void
      */
-    public function onResolve(): void
+    public function before(): void
     {
         Context::$CURRENT->jobs->runOnce = true;
-    }
-
-    /**
-     * Returns the name of the option.
-     * @return string The name of the option.
-     */
-    public static function name(): string
-    {
-        return self::NAME;
     }
 
     /**
@@ -44,5 +35,14 @@ final readonly class RunOption implements Interfaces\OptionInterface
     public static function once(): array
     {
         return [self::NAME];
+    }
+
+    /**
+     * Resets the "run once" flag after the job is finished.
+     * @return void
+     */
+    public function post(): void
+    {
+        Context::$CURRENT->jobs->runOnce = false;
     }
 }
