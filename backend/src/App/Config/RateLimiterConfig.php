@@ -46,6 +46,9 @@ final class RateLimiterConfig
             'delete-topics' => new RateLimit(1, 300, RateLimitTimeMethod::CONSTANT, pureMultiplier: 3),
             'import-topics' => new RateLimit(1, 300, RateLimitTimeMethod::CONSTANT, pureMultiplier: 3),
             'delete-users' => new RateLimit(1, 300, RateLimitTimeMethod::CONSTANT, pureMultiplier: 3),
+
+            'admin-panel' => new RateLimit(5, 60, RateLimitTimeMethod::LINEAR, 2, pureMultiplier: 3),
+            'admin-fetch' => new RateLimit(30, 60, RateLimitTimeMethod::CONSTANT)
         ];
     }
 }

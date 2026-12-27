@@ -155,7 +155,7 @@ Routes::get(
 
 Routes::patch('subjects/status', function (GoralysKernel $kernel, RequestInterface $request) {
     if (!$kernel->auth->validatePassword($request->param("admin-password"))) {
-        $kernel->deferredResponse(401)->toast( // Unauthorized
+        $kernel->deferredResponse(403)->toast( // Forbidden
             ToastType::WARNING,
             "Mot de passe",
             "Veuillez saisir le bon mot de passe",
