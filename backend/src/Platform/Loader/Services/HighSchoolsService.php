@@ -28,13 +28,25 @@ final class HighSchoolsService
 
         $this->schools = $result;
 
-        foreach ($this->schools as $school) {
-            $this->tokenToSchool[$school["TOKEN"]] = [
-                "NAME" => $school["NAME"],
-                "DOMAIN" => $school["DOMAIN"],
-                "DB" => $school["DB"],
+        foreach ($this->schools as $code => $info) {
+            $this->tokenToSchool[$info["TOKEN"]] = [
+                "CODE" => $code,
+                "NAME" => $info["NAME"],
+                "DOMAIN" => $info["DOMAIN"],
+                "DB" => $info["DB"],
+                "SECRET" => $info["SECRET"],
             ];
         }
+    }
+
+    /**
+     * Gets the code for a given school.
+     * @param string $token The public token of the school to get the database for.
+     * @return ?string The code of the given school.
+     */
+    public function getCodeForSchool(string $token): ?string
+    {
+        return $this->tokenToSchool[$token]["CODE"] ?? null;
     }
 
     /**
@@ -68,13 +80,21 @@ final class HighSchoolsService
     }
 
     /**
+     * Gets the private secret for a given school.
+     * @param string $code The code of the school to get the token for.
+     * @return ?string The secret of the school.
+     */
+    public function getSecretForSchool(string $code): ?string
+    {
+        return $this->schools[$code]["SECRET"] ?? null;
+    }
+
+    /**
      * Gets the list of all schools' public information.
      * @return array The list of all schools' code associated to their name.
      */
     public function getAllSchools(): array
     {
-        return array_map(function ($school) {
-            return $school["NAME"];
-        }, $this->schools);
+        return array_map(fn($school) => $school["NAME"], $this->schools);
     }
 }

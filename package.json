@@ -1,25 +1,25 @@
 {
     "name": "goralys",
-    "version": "3.2.0",
+    "version": "3.3.0",
     "private": true,
     "license": "AGPL-3.0-or-later",
     "scripts": {
         "dev": "cross-env NODE_TLS_REJECT_UNAUTHORIZED=0 next dev",
-        "build": "next build",
+        "build": "next build --webpack",
+        "build-turbo": "next build",
         "start": "next start",
         "lint": "eslint app",
-        "phpcs": "@composer --working-dir=backend phpcs",
-        "phpcbf": "@composer --working-dir=backend phpcbf",
+        "phpcs": "composer --working-dir=backend phpcs",
+        "phpcbf": "composer --working-dir=backend phpcbf",
         "check": "npm-run-all lint phpcs"
     },
     "dependencies": {
-        "@goralys/core": "^1.6.4",
+        "@goralys/core": "^1.6.6",
+        "@goralys/ui": "^0.2.0",
         "@heroicons/react": "^2.2.0",
         "@sidekickicons/react": "^0.15.0",
         "clsx": "^2.1.1",
-        "eslint-config-prettier": "^10.1.8",
-        "eslint-plugin-prettier": "^5.5.6",
-        "next": "16.2.3",
+        "next": "16.5.2",
         "npm-run-all": "^4.1.5",
         "prettier": "^3.9.4",
         "react": "19.2.1",
@@ -27,14 +27,16 @@
         "universal-cookie": "^8.1.2"
     },
     "devDependencies": {
-        "@tailwindcss/postcss": "^4.3.2",
+        "@tailwindcss/postcss": "^4.3.3",
         "@types/node": "^20.19.43",
         "@types/react": "^19.2.17",
         "@types/react-dom": "^19.2.3",
         "cross-env": "^10.1.0",
-        "eslint": "^9.39.4",
-        "eslint-config-next": "16.0.10",
-        "tailwindcss": "^4.3.2",
+        "eslint": "^9.39.5",
+        "eslint-config-next": "^16.3.7",
+        "eslint-config-prettier": "^10.1.8",
+        "eslint-plugin-prettier": "^5.5.6",
+        "tailwindcss": "^4.3.3",
         "typescript": "^5.9.3"
     }
 }

@@ -9,10 +9,10 @@ namespace Goralys\App\Subjects\Controllers;
 
 use DateMalformedStringException;
 use DateTime;
+use Exception;
 use Goralys\App\HTTP\Files\GoralysFileManager;
 use Goralys\App\Subjects\Data\Enums\SubjectFields;
 use Goralys\Core\Drafts\Services\StudentDraftsManager;
-use Goralys\Core\Subjects\Config\SubjectsExportConfig as Config;
 use Goralys\Core\Subjects\Data\Enums\SubjectStatus;
 use Goralys\Core\Subjects\Data\SpecialityDTO;
 use Goralys\Core\Subjects\Data\StudentSubjectsDTO;
@@ -21,6 +21,8 @@ use Goralys\Core\Subjects\Data\SubjectsCollection;
 use Goralys\Core\Subjects\Repository\Interfaces\SubjectsRepositoryInterface;
 use Goralys\Core\Subjects\Repository\SubjectsRepository;
 use Goralys\Core\Subjects\Services\GetSubjectsService;
+use Goralys\Core\Subjects\Services\SubjectsFilterer;
+use Goralys\Core\Subjects\Services\SubjectsFormatter;
 use Goralys\Core\Subjects\Services\SubjectsTemplateRenderer;
 use Goralys\Core\Subjects\Services\UpdateSubjectService;
 use Goralys\Core\User\Data\Enums\UserRole;
@@ -32,8 +34,10 @@ use Goralys\Platform\DB\Interfaces\DbContainerInterface;
 use Goralys\Platform\Doc\PDF\Interfaces\PdfExporterInterface;
 use Goralys\Platform\Logger\Interfaces\LoggerInterface;
 use Goralys\Shared\Config\GoralysConfig;
+use Goralys\Shared\Config\SubjectsExportConfig as Config;
 use Goralys\Shared\Exception\GoralysRuntimeException;
 use Goralys\Shared\Exception\User\UserNotFoundException;
+use Goralys\Shared\Lib\GoralysLib as Lib;
 use ZipArchive;
 
 /**
@@ -54,6 +58,7 @@ final class SubjectsController
     private UserRepositoryInterface $userRepo;
     private SubjectsTemplateRenderer $renderer;
     private PdfExporterInterface $exporter;
+    public SubjectsFilterer $filterer;
 
     /**
      * Initializes the logger and database container for the controller.
@@ -79,12 +84,14 @@ final class SubjectsController
         $this->fileManager = $fileManager;
         $this->draftsManager = new StudentDraftsManager($this->logger, $this->repo, $this->fileManager);
         $this->updateService = new UpdateSubjectService($this->logger, $this->repo);
+
+        $sFormatter = new SubjectsFormatter($this->formatter, $this->usernameManager);
         $this->getService = new GetSubjectsService(
             $this->logger,
             $this->repo,
-            $this->formatter,
-            $this->usernameManager,
+            $sFormatter,
         );
+        $this->filterer = new SubjectsFilterer($this->repo, $sFormatter);
         $this->exporter = $exporter;
         $this->renderer = new SubjectsTemplateRenderer();
     }
@@ -172,27 +179,44 @@ final class SubjectsController
      * Exports all subjects in the given collection.
      * @param SubjectsCollection $subjects The subjects to export.
      * @return string The path to the generated zip file.
-     * @throws GoralysRuntimeException If the zip export goes wrong.
+     * @throws GoralysRuntimeException|DateMalformedStringException|UserNotFoundException If the zip export goes wrong.
      */
     public function exportAll(SubjectsCollection $subjects): string
     {
         $grouped = $this->groupByStudents($subjects);
         $exportedPaths = [];
 
-        foreach ($grouped as $s) {
-            $filename = Config::EXPORT_BASE_NAME . date("Y") . "-" . $s->student->classroom . " - "
-                        . $s->student->fullName->reversed() . ".pdf";
-            $filePath = Config::EXPORT_BASE_DIR . $s->exportSuffix . $filename;
+        try {
+            $raw = @file_get_contents(Config::TEMPLATE_DIR_PATH . "preset.json");
+            $preset = $raw === false ? [] : json_decode($raw, true, flags: JSON_THROW_ON_ERROR);
+        } catch (Exception $e) {
+            throw new GoralysRuntimeException("Could not parse the preset: " . $e->getMessage());
+        }
 
-            $pdf = $this->renderer->render($s);
-            $this->exporter->export(
-                $pdf,
-                $filePath,
-                Config::ASSETS_PATH,
-            );
+        $batch = [
+            'template_dir' => Config::TEMPLATE_DIR_PATH,
+            'max_threads' => 1,
+            'base_font' => "Marianne",
+            ...$preset,
+        ];
+
+        foreach ($grouped as $s) {
+            $filename = Config::EXPORT_BASE_NAME . date("Y") . "-" . Lib::STRING::safeForPath($s->student->classroom)
+                    . " - " . Lib::STRING::safeForPath($s->student->fullName->reversed());
+            $filePath = Config::EXPORT_BASE_DIR . $s->exportSuffix . $filename . ".pdf";
+
+            if (!str_starts_with($filePath, rtrim(Config::EXPORT_BASE_DIR, '/') . '/')) {
+                continue;
+            }
+
+            $this->renderer->addToBatch($batch, $s, $filePath);
 
             $exportedPaths[] = $filePath;
         }
+
+        $this->exporter->export(
+            $batch,
+        );
 
         return $this->zipExports($exportedPaths);
     }
@@ -201,7 +225,9 @@ final class SubjectsController
      * Groups the given subjects by students.
      * @param SubjectsCollection $subjects The subjects to group.
      * @return StudentSubjectsDTO[] The students associated with their subjects.
+     * @throws DateMalformedStringException If date resolution fails.
      * @throws GoralysRuntimeException If the username resolution fails.
+     * @throws UserNotFoundException If one of the students does not exist
      */
     private function groupByStudents(SubjectsCollection $subjects): array
     {
@@ -211,48 +237,44 @@ final class SubjectsController
             $grouped[$this->usernameManager->get($subject->studentUsernameToken)][] = $subject;
         }
 
-        return $grouped
-                    |> array_keys(...)
-                    |> (fn($x) => array_map(
-                        /**
-                         * @param SubjectDTO[] $subjects
-                         * @return StudentSubjectsDTO
-                         * @throws GoralysRuntimeException|UserNotFoundException
-                         */
-                        function (string $username, array $subjects) {
+        return array_map(
+            /**
+             * @param SubjectDTO[] $subjects
+             * @return StudentSubjectsDTO
+             * @throws GoralysRuntimeException|UserNotFoundException
+             */
+            function (string $username, array $subjects) {
+                $specialities = [];
+                $teacherMissing = false;
+                foreach ($subjects as $subject) {
+                    $teacherUsername =  $this->usernameManager->get($subject->teacherUsernameToken);
+                    $teacherName = $this->usernameManager->bucket->fullName($teacherUsername);
+                    // Use reversed formatted name (J. DOE instead of DOE J.) for consistency
+                    // between 'real' users (DB names) and 'virtual' users (formatted names)
+                    $specialities[] = new SpecialityDTO(
+                        $teacherName ?? $this->formatter->formatUsername($teacherUsername, true),
+                        $subject->topic,
+                        $subject->topicCode,
+                        $subject->subject,
+                        $subject->lastUpdatedAt ?? new DateTime(),
+                        $subject->interdisciplinary,
+                    );
 
-                            $specialities = [];
-                            $teacherMissing = false;
-                            foreach ($subjects as $subject) {
-                                $teacherUsername =  $this->usernameManager->get($subject->teacherUsernameToken);
-                                $teacherName = $this->userRepo->getFullNameForUsername($teacherUsername);
-                                // Use reversed formatted name (J. DOE instead of DOE J.) for consistency
-                                // between 'real' users (DB names) and 'virtual' users (formatted names)
-                                $specialities[] = new SpecialityDTO(
-                                    $teacherName ?? $this->formatter->formatUsername($teacherUsername, true),
-                                    $subject->topic,
-                                    $subject->topicCode,
-                                    $subject->subject,
-                                    $subject->lastUpdatedAt ?? new DateTime(),
-                                    $subject->interdisciplinary,
-                                );
-
-                                if (!$teacherName) {
-                                    $teacherMissing = true;
-                                }
-                            }
-                            $student = $this->repo->getStudentInfo($username);
-                            return new StudentSubjectsDTO(
-                                $student,
-                                $specialities,
-                                $student->classroom . DIRECTORY_SEPARATOR
-                                . Config::determineBrokenDir(!$student->fullName, $teacherMissing)
-                            );
-                        },
-                        $x,
-                        $grouped,
-                    ))
-                    |> array_values(...);
+                    if (!$teacherName) {
+                        $teacherMissing = true;
+                    }
+                }
+                $student = $this->repo->getStudentInfo($username);
+                return new StudentSubjectsDTO(
+                    $student,
+                    $specialities,
+                    $student->classroom . DIRECTORY_SEPARATOR
+                    . Config::determineBrokenDir(!$student->fullName, $teacherMissing)
+                );
+            },
+            array_keys($grouped),
+            $grouped,
+        );
     }
 
     /**
@@ -276,7 +298,9 @@ final class SubjectsController
                 $zip->close();
                 throw new GoralysRuntimeException("File not found when zipping: $path");
             }
-            $zip->addFile($path, str_replace(Config::EXPORT_BASE_DIR, "", $path));
+            $entry = str_replace(Config::EXPORT_BASE_DIR, "", $path);
+            $zip->addFile($path, $entry);
+            $zip->setCompressionName($entry, ZipArchive::CM_STORE);
         }
 
         $zip->close();

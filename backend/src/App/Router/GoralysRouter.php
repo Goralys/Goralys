@@ -7,12 +7,7 @@
 
 namespace Goralys\App\Router;
 
-use Goralys\App\HTTP\Middleware\AuthMiddleware;
-use Goralys\App\HTTP\Middleware\CSRFMiddleware;
-use Goralys\App\HTTP\Middleware\DbMiddleware;
 use Goralys\App\HTTP\Middleware\Interface\MiddlewareInterface;
-use Goralys\App\HTTP\Middleware\RateLimitMiddleware;
-use Goralys\App\HTTP\Middleware\RoleMiddleware;
 use Goralys\App\HTTP\Request\Interfaces\RequestInterface;
 use Goralys\App\Router\Data\Route;
 use Goralys\App\Router\Interfaces\RouterInterface;
@@ -33,13 +28,7 @@ final class GoralysRouter implements RouterInterface
     private GoralysKernel $kernel; // router should be the only class with this dependency.
 
     /** @var array<string, class-string<MiddlewareInterface>>  */
-    private array $middlewaresMap = [
-        'auth' => AuthMiddleware::class,
-        'role' => RoleMiddleware::class,
-        'rate-limit' => RateLimitMiddleware::class,
-        'csrf' => CSRFMiddleware::class,
-        'db' => DbMiddleware::class,
-    ];
+    private array $middlewaresMap;
 
     private ?array $knownFormIds = null;
 
@@ -48,6 +37,7 @@ final class GoralysRouter implements RouterInterface
      */
     public function __construct(GoralysKernel $kernel)
     {
+        $this->middlewaresMap = MiddlewareRegistry::discoverMiddlewares();
         $this->kernel = $kernel;
     }
 
@@ -66,9 +56,9 @@ final class GoralysRouter implements RouterInterface
         $path = trim($uri, "/");
 
         if (!array_key_exists($method, $routes) || !array_key_exists($path, $routes[$method])) {
-            $this->kernel->logger->error(
+            $this->kernel->logger->fatal(
                 LoggerInitiator::APP,
-                "Unknow route $method $path, known:\n" . $this->formatKnownRoutes($routes),
+                "Unknown route $method $path, known:\n" . $this->formatKnownRoutes($routes),
             );
             $this->kernel->response(404)->http();
         }
@@ -117,7 +107,7 @@ final class GoralysRouter implements RouterInterface
         foreach ($route->middlewares as $middleware) {
             $class = $this->middlewaresMap[$middleware->name] ?? null;
             if ($class === null) {
-                $this->kernel->logger->error(
+                $this->kernel->logger->warning(
                     LoggerInitiator::APP,
                     "Unknown middleware: " . $middleware->name,
                 );
@@ -125,6 +115,9 @@ final class GoralysRouter implements RouterInterface
             }
             $resolved[] = new $class($path, ...$middleware->params);
         }
+
+        // higher priority should run first
+        usort($resolved, fn (MiddlewareInterface $a, MiddlewareInterface $b): int => $b::PRIORITY <=> $a::PRIORITY);
 
         return $resolved;
     }
@@ -165,7 +158,7 @@ final class GoralysRouter implements RouterInterface
      */
     private function pipeline(array $middlewares, callable $destination): mixed
     {
-        $p = array_reduce($middlewares, function ($next, $mw) {
+        $p = array_reduce(array_reverse($middlewares), function ($next, $mw) {
             return function () use ($mw, $next) {
                 return $mw->handle($this->kernel, $next);
             };

@@ -7,7 +7,7 @@
 
 namespace Goralys\App\HTTP\Response;
 
-use Goralys\App\Context\AppContext;
+use Goralys\App\Context\Context;
 use Goralys\App\Context\Data\Client;
 use Goralys\App\HTTP\Files\Interface\FileResponder;
 use Goralys\App\HTTP\JSON\Interfaces\JsonResponder;
@@ -29,27 +29,23 @@ final class ImmediateResponse implements ImmediateResponseInterface
     private LoggerInterface $logger;
     private FileResponder $files;
     private JsonResponder $json;
-    private AppContext $context;
 
     /**
      * @param int $code The HTTP code of the response.
      * @param LoggerInterface $logger The injected logger.
      * @param FileResponder $files The injected FileResponder service.
      * @param JsonResponder $json The injected JsonResponder service.
-     * @param AppContext $context The injected application context.
      */
     public function __construct(
         int $code,
         LoggerInterface $logger,
         FileResponder $files,
         JsonResponder $json,
-        AppContext $context
     ) {
         $this->code = $code;
         $this->logger = $logger;
         $this->files = $files;
         $this->json = $json;
-        $this->context = $context;
     }
 
     /**
@@ -73,7 +69,9 @@ final class ImmediateResponse implements ImmediateResponseInterface
                     "Post response callback failed. \n Error: " . $e->getMessage(),
                 );
             }
-            http_response_code($this->code);
+            if (!headers_sent()) {
+                http_response_code($this->code);
+            }
             exit;
         } catch (Throwable $e) {
             $this->logger->error(LoggerInitiator::APP, "Failed to download file: $path\n Error: " . $e->getMessage());
@@ -94,6 +92,7 @@ final class ImmediateResponse implements ImmediateResponseInterface
             $json = json_encode($data);
             $size = $json !== false ? strlen($json) : 0;
 
+            http_response_code($this->code);
             $this->json->send($data);
             $this->logger->info(LoggerInitiator::APP, "Successfully sent JSON (size: $size)");
             if ($size < 250) {
@@ -107,7 +106,6 @@ final class ImmediateResponse implements ImmediateResponseInterface
                     "Post response callback failed. \n Error: " . $e->getMessage(),
                 );
             }
-            http_response_code($this->code);
             exit;
         } catch (Throwable $e) {
             $this->logger->error(
@@ -137,9 +135,9 @@ final class ImmediateResponse implements ImmediateResponseInterface
      */
     public function redirect(string $dest): never
     {
-        if ($this->context->client === Client::WEB) {
+        if (Context::$CURRENT->app->client === Client::WEB) {
             header("Location: " . $dest);
-        } elseif ($this->context->client === Client::MOBILE) {
+        } elseif (Context::$CURRENT->app->client === Client::MOBILE) {
             $this->json->send(["redirect" => $dest]);
         }
         $this->logger->debug(LoggerInitiator::APP, "Redirected client to: " . $dest);

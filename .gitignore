@@ -44,20 +44,28 @@ next-env.d.ts
 goralys-core/node_modules
 goralys-core/dist
 
+# goralys ui package
+goralys-ui/node_modules
+goralys-ui/dist
+
 #backend
 /backend/Logs
 /backend/Assets
 *.cache
-/backend/vendor
+/backend/**/vendor
 /backend/RateLimiter
 /backend/migration.sql
 
 # IDE
-/.idea
-/.vscode
+*.idea
+*.vscode
 
 # reverse proxy / certificates
 /.certs
+
+# Rust builds
+/backend/native/**/target*
+/backend/native/**/x64/*
 
 deploy-local.bat
 flush-logs.bat

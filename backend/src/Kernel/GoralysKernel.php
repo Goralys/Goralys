@@ -32,10 +32,18 @@ namespace Goralys\Kernel;
 
 use ErrorException;
 use Exception;
+use Goralys\App\Audit\Audit;
+use Goralys\App\Audit\Controllers\AuditController;
+use Goralys\App\Cache\ClassDiscoverer;
+use Goralys\App\Config\CookiesConfig;
 use Goralys\App\Config\RateLimiterConfig;
 use Goralys\App\Context\AppContext;
+use Goralys\App\Context\Context;
 use Goralys\App\Context\Data\Client;
+use Goralys\App\Context\Data\CurrentSchool;
 use Goralys\App\Context\Data\ToastMode;
+use Goralys\App\Context\JobsContext;
+use Goralys\App\Cron\JobDispatcher;
 use Goralys\App\HTTP\Files\GoralysFileManager;
 use Goralys\App\HTTP\Files\Interface\FileExtractor;
 use Goralys\App\HTTP\Files\Interface\FileMover;
@@ -64,21 +72,26 @@ use Goralys\App\User\Data\Enums\UserAuthStatus;
 use Goralys\App\User\Data\UsernameTable;
 use Goralys\App\Utils\Toast\Controllers\ToastController;
 use Goralys\App\Utils\Toast\Data\Enums\ToastType;
+use Goralys\Core\Audit\Data\AuditActionsCollection;
+use Goralys\Core\RateLimiter\Repository\RateLimiterRepository;
 use Goralys\Core\User\Data\Enums\UserRole;
 use Goralys\Core\User\Repository\UserRepository;
 use Goralys\Core\User\Services\UsernameManager;
+use Goralys\Kernel\Data\Enums\KernelType;
 use Goralys\Kernel\Data\ErrorMessageConfig;
 use Goralys\Platform\DB\Facade\DbContainer;
 use Goralys\Platform\DB\Interfaces\DbContainerInterface;
-use Goralys\Platform\Doc\PDF\DomPdfExporter;
+use Goralys\Platform\Doc\PDF\NativePdfExporter;
 use Goralys\Platform\Loader\Services\EnvService;
 use Goralys\Platform\Loader\Services\HighSchoolsService;
 use Goralys\Platform\Logger\Data\Enums\LoggerInitiator;
 use Goralys\Platform\Logger\GoralysLogger;
 use Goralys\Platform\Logger\Interfaces\LoggerInterface;
+use Goralys\Platform\Logger\PanicLogger;
 use Goralys\Platform\Mail\Facade\MailContainer;
 use Goralys\Platform\Mail\Interfaces\MailContainerInterface;
 use Goralys\Shared\Config\GoralysConfig;
+use Goralys\Shared\Error\GoralysError;
 use Goralys\Shared\Exception\DB\GoralysConnectException;
 use Goralys\Shared\Exception\GoralysException;
 use Goralys\Shared\Exception\GoralysRuntimeException;
@@ -97,6 +110,7 @@ class GoralysKernel
     private(set) DbContainerInterface $db;
     private(set) MailContainerInterface $mailer;
     private(set) LoggerInterface $logger;
+    private bool $loggerInitiated = false;
     private(set) AuthController $auth;
     private(set) UserController $users;
     private(set) GoralysFileManager $fileManager;
@@ -104,19 +118,16 @@ class GoralysKernel
     private(set) TopicsController $topics;
     private(set) ToastController $toast;
     private(set) SupportController $support;
+    private(set) AuditController $audit;
     private(set) GuardInterface $guard;
     private(set) CSRFService $csrf;
     private(set) UsernameManager $usernames;
     private(set) RouterInterface $router;
+    private(set) JobDispatcher $jobs;
     private string $rootPath;
-    private RateLimiter $rateLimiter;
-    /**
-     * This variable is used to determine the context of the app.
-     * @var ?AppContext
-     */
-    private ?AppContext $context = null;
+    private(set) RateLimiter $rateLimiter;
     private RequestInterface $request;
-    private DomPdfExporter $exporter;
+    private NativePdfExporter $exporter;
     private int $sessionLifetime;
     /**
      * Multiplier applied to the base session lifetime to determine the upper bound
@@ -151,34 +162,78 @@ class GoralysKernel
      * Initializes the kernel and all of its members.
      * @param string $rootPath The path to the .env file and that is considered to be the root path for the kernel.
      * @param FileMover|null $mover The file mover used by the kernel.
+     * @throws GoralysRuntimeException If the shutdown function fails (on shutdown).
      */
-    public function __construct(string $rootPath, ?FileMover $mover = null, bool $skipHighSchoolToken = false)
-    {
+    public function __construct(
+        string $rootPath,
+        ?FileMover $mover = null,
+        bool $skipHighSchoolToken = false,
+        KernelType $type = KernelType::API,
+    ) {
         $this->rootPath = $rootPath;
+        $this->setHandlers();
 
         $this->initEnv();
-        $this->initHighSchools();
         $this->initUtils();
         $this->initLogger();
         $this->sessionLifetime = $this->env->getByKey("PHP_SESSION_LIFETIME");
         $this->sessionLifetimeMultiplier = $this->env->getByKey("PHP_SESSION_LIFETIME_MULTIPLIER");
-        $client = Client::fromRequest($this->request());
-        $origin = match ($client) {
-            Client::MOBILE => "",
-            default => $this->getOriginDomain($skipHighSchoolToken),
-        };
-        $this->context = new AppContext(
-            ToastMode::DEFAULT,
-            $client,
-            !$skipHighSchoolToken,
-            trim($origin),
-            $this->env->getByKey("GORALYS_ENVIRONMENT") === "dev",
-        );
+
+        $this->initHighSchools();
+        switch ($type) {
+            case KernelType::API:
+                if ($skipHighSchoolToken) {
+                    CurrentSchool::$TOKEN = "";
+                    CurrentSchool::$CODE = "";
+                    CurrentSchool::$SECRET = "";
+                } else {
+                    CurrentSchool::$TOKEN = $this->request()->header("X-High-School-Token")
+                        ?? $this->request()->param("high-school-token");
+                    CurrentSchool::$CODE = $this->highSchools->getCodeForSchool(CurrentSchool::$TOKEN);
+                    CurrentSchool::$SECRET = $this->highSchools->getSecretForSchool(CurrentSchool::$CODE);
+                }
+
+
+                $client = Client::fromRequest($this->request());
+                $origin = match ($client) {
+                    Client::MOBILE => "",
+                    default => $this->getOriginDomain($skipHighSchoolToken),
+                };
+
+                Context::$CURRENT = new Context(
+                    new AppContext(
+                        ToastMode::DEFAULT,
+                        $client,
+                        !$skipHighSchoolToken,
+                        trim($origin ?? ""),
+                        $this->env->getByKey("GORALYS_ENVIRONMENT") === "dev",
+                        $skipHighSchoolToken
+                    ),
+                    new JobsContext(false)
+                );
+                break;
+
+            case KernelType::CRON:
+                Context::$CURRENT = new Context(
+                    new AppContext(
+                        ToastMode::DEFAULT,
+                        Client::WEB,
+                        false,
+                        "",
+                        false,
+                        true
+                    ),
+                    new JobsContext(false)
+                );
+                break;
+        }
         $this->startSession();
-        $this->initRouter();
 
         // Initializes toast before the DB to be able to provide user feedback if the connection to the DB fails.
         $this->initToast();
+
+        $this->initRouter();
+        $this->initJobs();
 
         $this->initDb();
         $this->initMailer();
@@ -186,6 +241,7 @@ class GoralysKernel
         $this->initUser();
         $this->initUsernameManager();
         $this->initSupport();
+        $this->initAudit();
         $this->bootFileSubsystem($mover);
         $this->initExporter();
         $this->initSubjects();
@@ -193,6 +249,16 @@ class GoralysKernel
         $this->initCSRF();
         $this->initGuard();
         $this->initRateLimiter();
+
+        register_shutdown_function(function () {
+            if (count(Audit::$registeredActions) > 0) {
+                $c = new AuditActionsCollection();
+                foreach (Audit::$registeredActions as $action) {
+                    $c->addAction($action);
+                }
+                $this->audit->insertCollection($c);
+            }
+        });
     }
 
     /**
@@ -233,6 +299,8 @@ class GoralysKernel
     {
         $this->logger = new GoralysLogger();
         $this->logger->rotate();
+        ClassDiscoverer::$logger = $this->logger;
+        $this->loggerInitiated = true;
     }
 
     /**
@@ -250,7 +318,7 @@ class GoralysKernel
 
     public function getOriginDomain(bool $skip = false): ?string
     {
-        if ($skip || ($this->context && !$this->context->hasHighSchoolToken)) {
+        if ($skip || (Context::$CURRENT?->app && !Context::$CURRENT?->app->isPublic)) {
             return null;
         }
 
@@ -272,7 +340,7 @@ class GoralysKernel
     {
         $files = new HttpFileResponder();
         $json = new HttpJsonResponder();
-        return new ImmediateResponse($code, $this->logger, $files, $json, $this->context);
+        return new ImmediateResponse($code, $this->logger, $files, $json);
     }
 
     /**
@@ -282,19 +350,25 @@ class GoralysKernel
     private function startSession(): void
     {
         if (session_status() !== PHP_SESSION_ACTIVE) {
-            $isMobile = $this->context->client === Client::MOBILE;
+            $isMobile = Context::$CURRENT->app->client === Client::MOBILE;
             $domain = $isMobile ? null : $this->env->getByKey("COOKIES_DOMAIN");
+
+            // set the global cookie config
+            CookiesConfig::params([
+                'path' => '/',
+                'domain' => $domain,
+                'secure' => true,
+                'httponly' => true,
+                'samesite' => Context::$CURRENT->app->isDev ? 'None' : ($isMobile ? 'None' : 'Lax'),
+            ]);
+
             ini_set('session.gc_maxlifetime', $this->getSessionLifetime());
             ini_set('session.cookie_lifetime', $this->getSessionLifetime());
             error_log("SESSION - domain used: '" . ($domain ?? 'NULL/EMPTY') . "'");
             session_set_cookie_params([
                 // Ensure the session expiration logic works as intended. Refer to variable docs for more info.
                 'lifetime' => $this->getSessionLifetime(),
-                'path' => '/',
-                'domain' => $domain,
-                'secure' => true,
-                'httponly' => true,
-                'samesite' => $this->context->isDev ? 'None' : ($isMobile ? 'None' : 'Lax'),
+                ...CookiesConfig::params()
             ]);
 
             session_name("GORALYSSESSID");
@@ -309,9 +383,26 @@ class GoralysKernel
         }
     }
 
+    private function destroySession(): void
+    {
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_unset();
+            session_destroy();
+        }
+    }
+
     public function getSessionLifetime(): float
     {
         return $this->sessionLifetime * $this->sessionLifetimeMultiplier;
+    }
+
+    /**
+     * Initializes the toast controller used by the kernel.
+     * @return void
+     */
+    private function initToast(): void
+    {
+        $this->toast = new ToastController();
     }
 
     /**
@@ -324,13 +415,14 @@ class GoralysKernel
     }
 
     /**
-     * Initializes the toast controller used by the kernel.
+     * Initializes the job dispatcher used by the cron jobs.
      * @return void
      */
-    private function initToast(): void
+    private function initJobs(): void
     {
-        $this->toast = new ToastController();
+        $this->jobs = new JobDispatcher($this);
     }
+
 
     /**
      * Initializes the database container of the kernel.
@@ -400,6 +492,18 @@ class GoralysKernel
     }
 
     /**
+     * Initializes the audit controller of the kernel.
+     * @return void
+     */
+    private function initAudit(): void
+    {
+        $this->audit = new AuditController(
+            $this->logger,
+            $this->db,
+        );
+    }
+
+    /**
      * Initializes the files-related subservices for the kernel.
      * @param FileMover|null $mover The file mover for the kernel.
      * @return void
@@ -439,7 +543,7 @@ class GoralysKernel
      */
     private function initExporter(): void
     {
-        $this->exporter = new DomPdfExporter($this->logger);
+        $this->exporter = new NativePdfExporter($this->logger);
     }
 
     /**
@@ -448,7 +552,12 @@ class GoralysKernel
      */
     private function initSubjects(): void
     {
-        $this->subjects = new SubjectsController($this->logger, $this->db, $this->fileManager, $this->exporter);
+        $this->subjects = new SubjectsController(
+            $this->logger,
+            $this->db,
+            $this->fileManager,
+            $this->exporter
+        );
     }
 
     /**
@@ -480,7 +589,7 @@ class GoralysKernel
      */
     private function initGuard(): void
     {
-        $this->guard = new HttpGuard($this->usernames, $this->context);
+        $this->guard = new HttpGuard($this->usernames, Context::$CURRENT->app);
     }
 
     /**
@@ -489,8 +598,8 @@ class GoralysKernel
      */
     private function initRateLimiter(): void
     {
-        $this->rateLimiter = new RateLimiter($this->logger);
-        if (strtolower($this->env->getByKey("GORALYS_ENVIRONMENT")) === "dev") {
+        $this->rateLimiter = new RateLimiter($this->logger, new RateLimiterRepository($this->db));
+        if (Context::$CURRENT->app->isDev) {
             $this->rateLimiter->disable();
         }
     }
@@ -504,6 +613,26 @@ class GoralysKernel
     {
         set_exception_handler([$this, 'exceptionHandler']);
         set_error_handler([$this, 'errorHandler']);
+
+        register_shutdown_function(
+            function () {
+                if (!$this->loggerInitiated) {
+                    $this->logger = new PanicLogger();
+                }
+
+                $e = error_get_last();
+                if (!($e && $e["type"] & (E_ERROR | E_PARSE | E_CORE_ERROR | E_COMPILE_ERROR))) {
+                    return;
+                }
+                $this->logger->fatal(
+                    LoggerInitiator::KERNEL,
+                    "Fatal error encountered at {$e["file"]}:{$e["line"]} (severity: {$e["type"]}): " . $e["message"]
+                );
+                if (!headers_sent()) {
+                    http_response_code(500);
+                }
+            }
+        );
     }
 
     /**
@@ -537,13 +666,20 @@ class GoralysKernel
      */
     public function errorHandler(int $severity, string $message, string $file, int $line): void
     {
+        if (!(error_reporting() & $severity)) {
+            return;
+        }
+
         $this->logger->warning(
             LoggerInitiator::APP,
             "PHP Error (severity $severity) : $message — $file:$line",
         );
 
         // Ignore non-fatal errors
-        if (!in_array($severity, [E_ERROR, E_USER_ERROR, E_CORE_ERROR, E_COMPILE_ERROR, E_RECOVERABLE_ERROR])) {
+        if (
+            !in_array($severity, [E_USER_ERROR, E_RECOVERABLE_ERROR])
+            && !(Context::$CURRENT && Context::$CURRENT?->app->isDev)
+        ) {
             return;
         }
 
@@ -588,6 +724,10 @@ class GoralysKernel
             $callStack .= "\n\t" . $file . ":" . $line;
         }
 
+        if (!$this->loggerInitiated) {
+            $this->logger = new PanicLogger();
+        }
+
         $this->logger->error(
             LoggerInitiator::APP,
             "Uncaught exception: " . $e->getMessage() . $callStack,
@@ -600,7 +740,7 @@ class GoralysKernel
             )
                 ->redirect($msg->redirect)
                 ->send();
-        } elseif ($e instanceof GoralysException) {
+        } elseif ($e instanceof GoralysException || $e instanceof GoralysError) {
             $this->deferredResponse(500)->error( // Internal Server Error
                 "Une erreur interne est survenue",
             )
@@ -618,7 +758,7 @@ class GoralysKernel
     public function deferredResponse(int $code = 200): DeferredResponseInterface
     {
         $json = new HttpJsonResponder();
-        return new DeferredResponse($this->context, $json, $code);
+        return new DeferredResponse($json, $code);
     }
 
     /**
@@ -657,9 +797,7 @@ class GoralysKernel
         }
 
         try {
-            $token = $this->request()->header("X-High-School-Token")
-                   ?? $this->request()->param("high-school-token");
-            return $this->db->connect($this->highSchools->getDbForSchool($token));
+            return $this->db->connect($this->highSchools->getDbForSchool(CurrentSchool::$TOKEN));
         } catch (Exception $e) {
             throw new GoralysConnectException("Could not connect to the database: " . $e->getMessage());
         }
@@ -670,15 +808,18 @@ class GoralysKernel
      * @param string $endpoint The endpoint to require rate limiting on
      * (refer to {@see RateLimiterConfig} for endpoint-specific rates).
      * @param string $redirect The url to redirect the user to on failure.
-     * @param string $message The message to display on failure (vie toast notification).
+     * @param string $message The message to display on failure (via toast notification).
      * @return void
+     * @throws GoralysConnectException If the required db connection can not be established.
      */
     public function requireRateLimit(
         string $endpoint,
         string $redirect = "/",
         string $message = "Vous avez atteint la limite périodique de requêtes. Veuillez réessayer ultérieurement.",
     ): void {
+        $this->connect();
         if (!$this->rateLimiter->forwardRequest($endpoint)) {
+            $this->logger->info(LoggerInitiator::KERNEL, "Rate limit exceeded for endpoint $endpoint");
             $this->deferredResponse(429)->toast(ToastType::WARNING, "Limite atteinte", $message)
                 ->redirect($redirect)
                 ->send();
@@ -719,14 +860,6 @@ class GoralysKernel
         }
     }
 
-    private function destroySession(): void
-    {
-        if (session_status() === PHP_SESSION_ACTIVE) {
-            session_unset();
-            session_destroy();
-        }
-    }
-
     /**
      * Helper to check if the user is authenticated. Preserves the session on failure.
      * @return bool If the user is authenticated
@@ -745,12 +878,11 @@ class GoralysKernel
      */
     public function requireCSRF(string $formId, ?string $redirect = null): void
     {
-
         if (!$this->csrf->validate($formId, $this->request())) {
             $this->deferredResponse(403)->toast( // Forbidden
                 ToastType::WARNING,
                 "Lien externe",
-                "Ce lien semble inconnu. Ne faite pas confiance aux sources externes.",
+                "Ce lien semble inconnu. Ne faites pas confiance aux sources externes.",
             )
                 ->redirect($redirect ?? "/")
                 ->send();
@@ -781,7 +913,7 @@ class GoralysKernel
                 ($strict ? "==" : "=<") . " " . $role->toString() . ")"
             );
             $this->deferredResponse(403)->error( // Forbidden
-                "Il semblerait que vous n'ayez pas les permissions nécéssaires . ",
+                "Il semblerait que vous n'ayez pas les permissions nécessaires . ",
             )
                 ->redirect("/user/login")
                 ->send();
@@ -794,6 +926,6 @@ class GoralysKernel
      */
     public function useFlash(): void
     {
-        $this->context->mode = ToastMode::FLASH;
+        Context::$CURRENT->app->mode = ToastMode::FLASH;
     }
 }

@@ -7,6 +7,7 @@
 
 import { useEffect } from "react";
 import { emptyUserCacheClient, fetchCsrfClient, goralysFetchClient, onUserEvent } from "@goralys/core";
+import { redirect } from "next/navigation";
 
 export function UserListener(): null {
     useEffect(() => {
@@ -21,7 +22,7 @@ export function UserListener(): null {
                         console.error("[UserListener] Failed to clear user cache:", err);
                     } finally {
                         setTimeout(() => {
-                            window.location.href = "/user/login";
+                            redirect("/user/login");
                         }, 0);
                     }
                 })();

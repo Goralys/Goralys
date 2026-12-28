@@ -15,6 +15,7 @@ use Goralys\Kernel\GoralysKernel;
  */
 final class CSRFMiddleware implements MiddlewareInterface
 {
+    public const string NAME = "csrf";
     private string $redirect;
     private string $formId;
 
@@ -36,7 +37,7 @@ final class CSRFMiddleware implements MiddlewareInterface
      */
     public static function form(string $formId, ?string $redirect = null): array
     {
-        return ['csrf', [$formId, $redirect]];
+        return [self::NAME, [$formId, $redirect]];
     }
 
     /**
