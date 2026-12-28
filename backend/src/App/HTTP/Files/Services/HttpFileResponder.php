@@ -35,11 +35,13 @@ class HttpFileResponder implements FileResponder
         if ($baseDir === false) {
             throw new GoralysRuntimeException("Base directory could not be resolved");
         }
+        if ($tmpDir === false) {
+            throw new GoralysRuntimeException("Temp directory could not be resolved");
+        }
 
         if (
             !str_starts_with($realpath, $baseDir . DIRECTORY_SEPARATOR)
-            && !((pathinfo($path, PATHINFO_EXTENSION) === "tmp")
-                  || str_starts_with($path, $tmpDir . DIRECTORY_SEPARATOR))
+            && !(str_starts_with($realpath, $tmpDir . DIRECTORY_SEPARATOR))
         ) {
             throw new GoralysRuntimeException("Unauthorized file access");
         }
@@ -52,8 +54,16 @@ class HttpFileResponder implements FileResponder
             ob_end_clean();
         }
 
-        header('Content-Type: ' . mime_content_type($realpath) ?: "application/octet-stream");
-        header('Content-Disposition: attachment; filename="' . basename($name) . '"');
+        // x20-x7E is the standard ascii range, from space to ~
+        $asciiFallback = preg_replace('/[^\x20-\x7E]|["\\\\]/', '', $name);
+        if ($asciiFallback === '' || $asciiFallback === null) {
+            $asciiFallback = 'download';
+        }
+        header('Content-Type: ' . (mime_content_type($realpath) ?: "application/octet-stream"));
+        header(
+            "Content-Disposition: attachment; filename=\"" . $asciiFallback . "\"; filename*=UTF-8''"
+            . rawurlencode($name)
+        );
         header('Content-Length: ' . filesize($realpath));
         header('X-Content-Type-Options: nosniff');
 

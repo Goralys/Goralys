@@ -5,10 +5,12 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
+use Goralys\Kernel\Data\Enums\KernelType;
 use Goralys\Kernel\GoralysKernel;
 use Goralys\Platform\Loader\Services\EnvService;
 use Goralys\Platform\Loader\Services\HighSchoolsService;
 use Goralys\Shared\Config\GoralysConfig;
+use Goralys\Shared\Exception\GoralysRuntimeException;
 
 function isPublic(string $uri): bool
 {
@@ -32,6 +34,20 @@ function loadPreBootEnv(): EnvService
 // ----------- API bootstrap method ---------- //
 
 /**
+ * Sets basic headers to strengthen overall security
+ * @return void
+ */
+function setSecurityHeaders(): void
+{
+    header_remove('X-Powered-By'); // avoid exposing php version
+    header("X-Content-Type-Options: nosniff");
+    header("Referrer-Policy: no-referrer");
+    header("Content-Security-Policy: default-src 'none'; frame-ancestors 'none'");
+    header("Cache-Control: no-store");
+    header("Strict-Transport-Security: max-age=86400");
+}
+
+/**
  * Checks whether a given origin is allowed to talk to the API.
  * Relies solely on MASTER_DOMAIN (and the ALLOWED_DOMAINS fallback) — never on the
  * high-school-token, since preflight (OPTIONS) requests never carry it.
@@ -50,8 +66,12 @@ function isAllowedOrigin(string $origin, EnvService $env): bool
     if ($masterDomain !== '') {
         $escapedDomain = preg_quote($masterDomain, '/');
 
-        // http(s)://[sous-domaine.]master-domain[:port]
-        $pattern = '/^https?:\/\/([a-z0-9]+\.)?' . $escapedDomain . '(:\d+)?$/i';
+        // http(s)://[sub-domain.]master-domain[:port]
+        $isDev = $env->getByKey("GORALYS_ENVIRONMENT") === "dev";
+        $pattern = '/^https?:\/\/([a-z0-9]+\.)?' . $escapedDomain . '(:\d+)?\z/i';
+        if (!$isDev) {
+            $pattern = '/^https:\/\/([a-z0-9]+\.)?' . $escapedDomain . '\z/i';
+        }
 
         if (preg_match($pattern, $origin)) {
             return true;
@@ -76,11 +96,11 @@ function setCorsHeaders(EnvService $env): void
 
     error_log("CORS - 1: request origin=" . ($origin !== '' ? $origin : 'none'));
 
+    header('Vary: Origin');
     if (isAllowedOrigin($origin, $env)) {
         error_log("CORS - 2: origin ALLOWED");
         header("Access-Control-Allow-Origin: $origin");
         header('Access-Control-Allow-Credentials: true');
-        header('Vary: Origin');
     } else {
         error_log("CORS - 2: origin REJECTED");
     }
@@ -149,40 +169,14 @@ function resolveOriginDomain(?string $token): ?string
  */
 function bootstrapAPI(GoralysKernel $kernel): void
 {
-    date_default_timezone_set('Europe/Paris');  // change if you are not french
     if (isset($_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'])) {
         $_SERVER['REQUEST_METHOD'] = $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'];
     }
 
     error_log("BOOTSTRAP - 1: " . $_SERVER['REQUEST_METHOD'] . " " . $_SERVER['REQUEST_URI']);
 
-    // Check if the user agent from the client is valid
-    error_log("BOOTSTRAP - 2: UA check, current_id=" . ($_SESSION[GoralysConfig::SESSION::ID] ?? 'none')
-        . ", UA=" . ($_SERVER['HTTP_USER_AGENT'] ?? 'none'));
-    $whiteListUA = ["node"];
     if (isset($_SESSION[GoralysConfig::SESSION::ID])) {
-        $userAgent = $_SERVER['HTTP_USER_AGENT'] ?? null;
-        $shouldCheck = true;
-
-        foreach ($whiteListUA as $uaPattern) {
-            if (str_starts_with($userAgent, $uaPattern)) {
-                $shouldCheck = false;
-                error_log("Skipping check for UA: " . $userAgent);
-                break;
-            }
-        }
-
-        if ($userAgent !== null && $shouldCheck) {
-            $ua = $_SESSION['ua'] ?? null;
-            $uaHash = hash("sha256", $userAgent);
-
-            if (!$ua || $uaHash !== $ua) {
-                session_unset();
-                session_destroy();
-                $kernel->response(401)->http();
-            }
-        }
-        error_log("BOOTSTRAP - 3: Regen check "
+        error_log("BOOTSTRAP - 2: Regen check "
             . (!isset($_SESSION['regen_time']) || time() - $_SESSION['regen_time'] > $kernel->getSessionLifetime()
             ? 'true' : 'false'));
         if (!isset($_SESSION['regen_time']) || time() - $_SESSION['regen_time'] > $kernel->getSessionLifetime()) {
@@ -191,16 +185,18 @@ function bootstrapAPI(GoralysKernel $kernel): void
         }
     }
 
-    error_log("BOOTSTRAP - 4: Done");
+    error_log("BOOTSTRAP - 3: Done");
 }
 
 // --------------- Kernel Init --------------- //
 /**
  * Creates, configures, and bootstraps the application kernel.
  * @return GoralysKernel The fully initialized kernel.
+ * @throws GoralysRuntimeException
  */
 function bootKernel(): GoralysKernel
 {
+    setSecurityHeaders();
     $env = loadPreBootEnv();
     $uri = parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH);
 
@@ -211,8 +207,7 @@ function bootKernel(): GoralysKernel
         error_log("KERNEL - 1: public resource, skipping token checks");
         setCorsHeaders($env);
         handlePreflight();
-        $kernel = new GoralysKernel(__DIR__ . "/../../", skipHighSchoolToken: true);
-        $kernel->setHandlers();
+        $kernel = makeKernel(skipHighSchoolToken: true);
         bootstrapAPI($kernel);
         return $kernel;
     }
@@ -231,9 +226,23 @@ function bootKernel(): GoralysKernel
     }
 
     error_log("KERNEL - 5: constructing GoralysKernel");
-    $kernel = new GoralysKernel(__DIR__ . "/../../");
-    $kernel->setHandlers();
+    $kernel = makeKernel();
     bootstrapAPI($kernel);
     error_log("KERNEL - 6: boot complete");
+    return $kernel;
+}
+
+/**
+ * Creates a kernel without a heavy bootstrap overhead. This method is particularly useful for cron jobs but is not
+ * intended for API use.
+ * @param KernelType $type The type of the kernel to create, by default, the kernel is created for the API.
+ * @return GoralysKernel The newly created kernel.
+ * @throws GoralysRuntimeException
+ */
+function makeKernel(KernelType $type = KernelType::API, bool $skipHighSchoolToken = false): GoralysKernel
+{
+    date_default_timezone_set('Europe/Paris');  // change if you are not french
+    $kernel = new GoralysKernel(__DIR__ . "/../../", skipHighSchoolToken: $skipHighSchoolToken, type: $type);
+    $kernel->setHandlers();
     return $kernel;
 }

@@ -17,6 +17,8 @@ final readonly class RateLimit
         public int $timeWindowSeconds,
         public RateLimitTimeMethod $timeMethod = RateLimitTimeMethod::CONSTANT,
         public int $maxLevels = 1,
+        public ?int $penaltySeconds = null,
+        public int $pureMultiplier = 5
     ) {
     }
 }

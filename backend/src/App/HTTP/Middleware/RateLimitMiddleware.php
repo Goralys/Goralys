@@ -9,12 +9,15 @@ namespace Goralys\App\HTTP\Middleware;
 
 use Goralys\App\HTTP\Middleware\Interface\MiddlewareInterface;
 use Goralys\Kernel\GoralysKernel;
+use Goralys\Shared\Exception\DB\GoralysConnectException;
 
 /**
  * Middleware that enforces a rate limit for a named endpoint before the route handler runs.
  */
 final class RateLimitMiddleware implements MiddlewareInterface
 {
+    public const string NAME = "rate-limit";
+    public const int PRIORITY = 5;
     private string $endpoint;
     private ?string $redirect;
     private ?string $message;
@@ -39,7 +42,7 @@ final class RateLimitMiddleware implements MiddlewareInterface
      */
     public static function for(string $endpoint, ?string $redirect = null, ?string $message = null): array
     {
-        return ['rate-limit', [$endpoint, $redirect, $message]];
+        return [self::NAME, [$endpoint, $redirect, $message]];
     }
 
     /**
@@ -47,6 +50,7 @@ final class RateLimitMiddleware implements MiddlewareInterface
      * @param GoralysKernel $kernel The application kernel.
      * @param callable $next The next handler in the pipeline.
      * @return mixed
+     * @throws GoralysConnectException If the rate limiter cannot connect to the database.
      */
     public function handle(GoralysKernel $kernel, callable $next): mixed
     {
