@@ -2,11 +2,11 @@
 
 namespace Goralys\App\Cron\Scheduler\Data;
 
+use DateMalformedStringException;
+use DateTime;
 use DateTimeImmutable;
 use DateTimeInterface;
-use Exception;
 use Goralys\App\Cron\Scheduler\Data\Enums\Month;
-use Goralys\Shared\Exception\GoralysRuntimeException;
 
 /**
  * This class is used to more easily handle the scheduler's constraints.
@@ -31,6 +31,14 @@ final readonly class Date
         );
     }
 
+    public function toDateTime(): DateTime
+    {
+        $y = (int) date("Y");
+        return new DateTime()
+                ->setDate($y, $this->month->value, $this->day)
+                ->setTime($this->hour, $this->minute);
+    }
+
     /**
      * Returns the current date using a strictly typed {@see Date} object.
      * @return self
@@ -41,24 +49,25 @@ final readonly class Date
     }
 
     /**
-     * Every minute from now - $before to now + $after (inclusive),
-     * computed from a single instant so the window can't shift mid-call.
-     * @return self[]
-     * @throws GoralysRuntimeException
+     * Returns the set of all dates in a given interval (inclusive). (precision: 1 minute)
+     * The order of the lower and upper bounds must be respected.
+     * @param Date $a The lower bound.
+     * @param Date $b The upper bound.
+     * @return array All the dates inbetween.
+     * @throws DateMalformedStringException
      */
-    public static function window(int $before, int $after): array
+    public static function interval(Date $a, Date $b): array
     {
-        $now = new DateTimeImmutable();
-        $dates = [];
-
-        for ($k = -$before; $k < $after; $k++) {
-            try {
-                $dates[] = self::fromDateTime($now->modify("$k minutes"));
-            } catch (Exception $e) {
-                throw new GoralysRuntimeException("Failed to modify date: {$e->getMessage()}");
-            }
+        $i = [];
+        $end = $b->toDateTime();
+        if ($end < $a->toDateTime()) {
+            $end->modify("+1 year");
         }
 
-        return $dates;
+        for ($t = $a->toDateTime(); $t <= $end; $t->modify("+1 minute")) {
+            $i[] = self::fromDateTime($t);
+        }
+
+        return $i;
     }
 }

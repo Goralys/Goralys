@@ -2,9 +2,12 @@
 
 namespace Goralys\App\Cron\Scheduler;
 
+use DateMalformedStringException;
+use DateTimeImmutable;
 use Goralys\App\Cron\Data\CronJob;
 use Goralys\App\Cron\Scheduler\Data\Date;
 use Goralys\App\Cron\Scheduler\Data\JobSchedule;
+use Goralys\Shared\Config\GoralysConfig as Config;
 use Goralys\Shared\Exception\GoralysRuntimeException;
 
 final class CronScheduler
@@ -23,9 +26,20 @@ final class CronScheduler
      */
     public static function getDue(array $jobs, bool $skipCheck): array
     {
-        $half =  intdiv(self::TIME_INTERVAL, 2);
-        $w = Date::window($half, self::TIME_INTERVAL - $half - 1);
+        $f = Config::DIRECTORIES::ASSETS . "cron_scheduler.cache";
+        $last = (int) (file_get_contents($f) ?: 0);
+        $last = date("n-j-G-i", $last)
+                    |> (fn($x) => DateTimeImmutable::createFromFormat("n-j-G-i", $x))
+                    |> Date::fromDateTime(...);
 
+        try {
+            $w = Date::interval($last, Date::now())
+                |> (fn($x) => array_slice($x, 1)); // ignore last, as the scheduler already ran for that date
+        } catch (DateMalformedStringException $e) {
+            throw new GoralysRuntimeException("Encountered date string format problem: {$e->getMessage()}");
+        }
+
+        file_put_contents($f, time());
         return array_map(fn (JobSchedule $js) => $js->job, array_filter(
             $jobs,
             function (JobSchedule $js) use ($w, $skipCheck) {
