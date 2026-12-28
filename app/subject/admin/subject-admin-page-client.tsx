@@ -1,9 +1,19 @@
 "use client";
 
-import { useImportTopicsModal } from "@/app/src/ui/modals/import-topics/import-topics-modal-provider";
+import {
+    AdminSubjectCardSkeleton,
+    AdminSubjectsCard,
+    Button,
+    SubjectsFilter,
+    SubjectsSearchBar,
+    useConfirm,
+    useImportTopicsModal,
+    useToast,
+} from "@goralys/ui";
 import {
     buildApiUrl,
     cookiesSet,
+    emitNavigationEvent,
     fetchCsrfClient,
     goralysFetchClient,
     handleToastRequest,
@@ -12,13 +22,7 @@ import {
     USER_SYNCS,
     useSubjects,
 } from "@goralys/core";
-import { useToast } from "@/app/src/ui/toast/toast-provider";
-import { Button } from "@/app/src/ui/button";
-import AdminCard from "@/app/src/ui/subjects/admin-card";
-import { SubjectsSearchBar } from "@/app/src/ui/subjects/subjects-search-bar";
 import { ReactElement, Suspense, useState } from "react";
-import AdminSubjectCardSkeleton from "@/app/src/ui/skeletons/subjects/admin-card";
-import { useConfirm } from "@/app/src/ui/modals/confirm/confirm-provider";
 
 export default function SubjectAdminPageClient(): ReactElement {
     const modal = useImportTopicsModal();
@@ -86,38 +90,6 @@ export default function SubjectAdminPageClient(): ReactElement {
         }
     };
 
-    const exportSubjects = async (): Promise<void> => {
-        if (
-            !(await confirm.showConfirm({
-                title: "Export des sujets",
-                message: "Ête-vous sûr de vouloir exporter les sujets ? Cette opération peut prendre quelques minutes.",
-            }))
-        )
-            return;
-
-        const csrfToken = await fetchCsrfClient("export-subjects");
-        const payload = {
-            "csrf-token": csrfToken,
-        };
-
-        const res = await goralysFetchClient("POST", "subjects/export", payload);
-
-        if (res.ok) {
-            const blob = await res.blob();
-
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement("a");
-            a.href = url;
-            a.download = "sujets-go.zip";
-            a.click();
-
-            URL.revokeObjectURL(url);
-            return;
-        }
-
-        await handleToastRequest(res, toast.showToast, false);
-    };
-
     const skeletons = Array.from({ length: 3 }, (_, i) => <AdminSubjectCardSkeleton key={i} />);
 
     return (
@@ -126,7 +98,11 @@ export default function SubjectAdminPageClient(): ReactElement {
                 <p className="underline text-xl self-start mb-2.5">Gestion des sujets:</p>
                 <div className="w-150">
                     <Button text="Importer les sujets" type="button" onClick={sendTopics} />
-                    <Button text="Exporter les sujets en PDF" type="button" onClick={exportSubjects} />
+                    <Button
+                        text="Exporter les sujets en PDF"
+                        type="button"
+                        onClick={() => emitNavigationEvent({ type: "redirect", url: "/admin/export" })}
+                    />
                     <Button text="Supprimer les sujets" type="button" onClick={deleteTopics} color="red" />
                 </div>
             </div>
@@ -138,9 +114,14 @@ export default function SubjectAdminPageClient(): ReactElement {
                     ) : (
                         <>
                             <SubjectsSearchBar subjects={subjects} setCurrentSubjects={setCurrentSubjects} />
+                            <SubjectsFilter
+                                subjects={subjects}
+                                setCurrentSubjects={setCurrentSubjects}
+                                defaults={{ submitted: true, not_submitted: true, rejected: true, approved: true }}
+                            />
                             <div className="flex flex-col gap-2 items-center w-full">
                                 {currentSubjects?.map((s, i) => (
-                                    <AdminCard
+                                    <AdminSubjectsCard
                                         key={s.studentToken + s.teacherToken + "#" + i}
                                         subjectData={s}
                                         syncKey={SUBJECT_SYNCS["admin"]}

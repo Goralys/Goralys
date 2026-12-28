@@ -7,14 +7,22 @@
 
 namespace Goralys\App\HTTP\Middleware\Interface;
 
+use Goralys\App\Cache\Interfaces\Discoverable;
 use Goralys\Kernel\GoralysKernel;
 
 /**
  * Contract for all HTTP middleware in the Goralys pipeline.
  * Each middleware receives the kernel and a `$next` callable to pass control downstream.
  */
-interface MiddlewareInterface
+interface MiddlewareInterface extends Discoverable
 {
+    public const string NAME = "unknown";
+
+    /**
+     * Higher priority runs first
+     */
+    public const int PRIORITY = -1;
+
     /**
      * @param string $route The matched route path.
      * @param mixed ...$params Optional parameters passed from the route definition.

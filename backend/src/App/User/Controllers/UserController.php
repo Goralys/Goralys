@@ -311,4 +311,21 @@ final class UserController
             return null;
         }
     }
+
+    /**
+     * Syncs the usernames between the database and the pool file.
+     * @return bool
+     */
+    public function syncUsernames(): bool
+    {
+        $this->usernames->bucket->reloadCache();
+        $usernames = $this->repo->getUsernames();
+
+        if ($this->usernames->bucket->writePool($usernames)) { // write the synced data back to the pool.
+            $this->usernames->bucket->reloadCache();
+            return true;
+        }
+
+        return false;
+    }
 }

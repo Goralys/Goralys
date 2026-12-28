@@ -65,8 +65,8 @@ final class CSRFService
             $token = bin2hex(random_bytes(AppConfig::CSRF_TOKENS_SIZE));
             $_SESSION["csrf-tokens-table"][$formId] ??= [];
             $_SESSION["csrf-tokens-table"][$formId][] = [
-                "token" => $token,
-                "expires_at" => time() + 60 * 10
+                    "token" => $token,
+                    "expires_at" => time() + 60 * 10
             ];
 
             if (count($_SESSION["csrf-tokens-table"][$formId]) > AppConfig::MAX_CSRF_TOKENS) {

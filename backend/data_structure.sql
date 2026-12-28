@@ -1,5 +1,5 @@
 -- goralys database schema
--- version 3.2.0
+-- version 3.3.0
 
 set foreign_key_checks = 0;
 
@@ -115,6 +115,8 @@ create table admins_list
 
     primary key (username),
     foreign key (username) references users_info (username)
+        on delete cascade
+        on update cascade
 ) engine = innodb;
 
 -- -----------------------------------------------------
@@ -181,8 +183,45 @@ create table topic_teachers
         on delete cascade
         on update cascade,
     foreign key (teacher_username) references users_info (username)
+        on delete cascade
+        on update cascade
 ) engine = innodb;
 
+-- -----------------------------------------------------
+-- audit table (used to track admin actions)
+-- -----------------------------------------------------
+drop table if exists audit;
+create table audit
+(
+    id                 bigint unsigned auto_increment primary key,
+    initiator          varchar(32)                               null,     -- fk -> admins_list.username
+    initiator_snapshot varchar(32)                               not null, -- name when the action is executed
+    action_type        enum ('add', 'update', 'delete', 'other') not null,
+    action_description varchar(128)                              not null,
+    action_at          datetime(3) default current_timestamp(3)  not null,
+    index (initiator, action_at),
+    foreign key (initiator) references admins_list (username)
+        on update cascade
+        on delete set null
+) engine = innodb;
+
+
+-- -----------------------------------------------------
+-- rate limits table
+-- -----------------------------------------------------
+drop table if exists rate_limits;
+create table rate_limits
+(
+    token     varchar(256)                       not null primary key,
+    count     int                                not null default 0,
+
+    last_zero datetime default current_timestamp not null,
+    created   datetime default current_timestamp not null,
+    ban_until datetime default null,
+
+    index (last_zero),
+    index (created)
+) engine = innodb;
 
 set foreign_key_checks = 1;
 

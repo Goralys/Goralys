@@ -97,10 +97,13 @@ final class UserRepository implements UserRepositoryInterface
     {
         $this->logger->info(
             LoggerInitiator::CORE,
-            "User's data were successfully fetched for user : " . $row['username'] . " - Data:\n" . print_r($row, true),
+            "User's data were successfully fetched for user : " . $row['username'] . " - Data:\n" . print_r(
+                $row,
+                true
+            ),
         );
         return new UserFullDTO(
-            (int) $row['id'],
+            (int)$row['id'],
             $row['username'],
             $this->getPublicIdForUsername($row['username']) ?? "",
             UserRole::fromString($row['role']),
@@ -609,8 +612,9 @@ final class UserRepository implements UserRepositoryInterface
     public function getVirtualAdmins(): array
     {
         $result = $this->db->fetchNoArgs(
-            "select username, 'admin' as role from admins_list 
-                where username not in (select username from users)",
+            "select al.username, ui.firstname, ui.lastname, 'admin' as role from admins_list al
+                                 join users_info ui on al.username = ui.username
+                where al.username not in (select username from users)",
         );
         return $this->buildVirtualUsersFromResult($result);
     }
@@ -756,6 +760,40 @@ final class UserRepository implements UserRepositoryInterface
             $username,
             $fullName->first,
             $fullName->last
+        );
+    }
+
+    /**
+     * Returns all usernames in the database associated with the user's full name.
+     * @return array<FullNameDTO, string>
+     */
+    public function getUsernames(): array
+    {
+        $result = $this->db->fetchNoArgs(
+            "select username, firstname, lastname from users_info"
+        );
+
+        $arr = [];
+        while ($value = $result->fetch_assoc()) {
+            $arr[$value["username"]] = new FullNameDTO($value["firstname"], $value["lastname"]);
+        }
+
+        return $arr;
+    }
+
+    /**
+     * Updates a given user's password inside the database.
+     * @param string $username The username of the target user.
+     * @param string $password The new password.
+     * @return bool Wether the update was successful.
+     */
+    public function updatePassword(string $username, string $password): bool
+    {
+        return $this->db->runIgnoreNoOps(
+            "update users set password_hash = ? where username = ?",
+            "ss",
+            $password,
+            $username
         );
     }
 }

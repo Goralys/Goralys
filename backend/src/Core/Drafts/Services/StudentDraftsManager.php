@@ -101,7 +101,7 @@ final class StudentDraftsManager
             }
         }
         if (!is_dir($fullDir)) {
-            mkdir($fullDir, 0o777, true);
+            mkdir($fullDir, 0o700, true);
         }
     }
 

@@ -4,15 +4,27 @@
     "license": [
         "AGPL-3.0-or-later"
     ],
+    "repositories": [
+        {
+            "type": "path",
+            "url": "native/template-renderer",
+            "options": {
+                "symlink": true,
+                "versions": {
+                    "goralys/template-renderer": "0.1.0"
+                }
+            }
+        }
+    ],
     "require": {
         "php": ">=8.5.0",
         "ext-json": "*",
         "ext-mysqli": "*",
-        "vlucas/phpdotenv": "^5.6",
+        "vlucas/phpdotenv": "^5.8",
         "ext-zip": "*",
-        "dompdf/dompdf": "^3.1",
         "ext-fileinfo": "*",
-        "phpmailer/phpmailer": "^7.1"
+        "phpmailer/phpmailer": "^7.1",
+        "goralys/template-renderer": "^0.1.0"
     },
     "autoload": {
         "psr-4": {
