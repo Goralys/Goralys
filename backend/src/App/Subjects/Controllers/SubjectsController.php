@@ -184,7 +184,6 @@ final class SubjectsController
     public function exportAll(SubjectsCollection $subjects): string
     {
         $grouped = $this->groupByStudents($subjects);
-        $exportedPaths = [];
 
         try {
             $raw = @file_get_contents(Config::TEMPLATE_DIR_PATH . "preset.json");
@@ -195,6 +194,7 @@ final class SubjectsController
 
         $batch = [
             'template_dir' => Config::TEMPLATE_DIR_PATH,
+            'out' => Config::EXPORT_BASE_DIR . 'exports.zip',
             'max_threads' => 1,
             'base_font' => "Marianne",
             ...$preset,
@@ -203,22 +203,15 @@ final class SubjectsController
         foreach ($grouped as $s) {
             $filename = Config::EXPORT_BASE_NAME . date("Y") . "-" . Lib::STRING::safeForPath($s->student->classroom)
                     . " - " . Lib::STRING::safeForPath($s->student->fullName->reversed());
-            $filePath = Config::EXPORT_BASE_DIR . $s->exportSuffix . $filename . ".pdf";
-
-            if (!str_starts_with($filePath, rtrim(Config::EXPORT_BASE_DIR, '/') . '/')) {
-                continue;
-            }
-
+            $filePath = $s->exportSuffix . $filename . ".pdf";
             $this->renderer->addToBatch($batch, $s, $filePath);
-
-            $exportedPaths[] = $filePath;
         }
 
         $this->exporter->export(
             $batch,
         );
 
-        return $this->zipExports($exportedPaths);
+        return $batch['out'];
     }
 
     /**

@@ -1,6 +1,8 @@
 use crate::types::GResult;
 use lopdf::{Dictionary, Document, Object, ObjectId, dictionary};
+use owned_ttf_parser::{AsFaceRef, OwnedFace};
 use serde::{Deserialize, Serialize};
+use std::fs;
 use ttf_parser::Face;
 
 #[derive(Clone, Eq, PartialEq, Serialize, Deserialize)]
@@ -130,6 +132,64 @@ pub fn register_font(
     fonts.set(name, Object::Reference(font_id));
 
     Ok(())
+}
+
+pub fn append_marianne(
+    page_id: &ObjectId,
+    mut doc: &mut Document,
+    template_dir: String,
+    base_font: &String,
+) -> GResult<(OwnedFace, OwnedFace, OwnedFace)> {
+    let load_face = |variant: &str| -> GResult<OwnedFace> {
+        let raw = fs::read(format!("{template_dir}fonts/{base_font}-{variant}.ttf"))?;
+        Ok(OwnedFace::from_vec(raw, 0)?)
+    };
+
+    let font = load_face("Regular")?;
+    let font_italic = load_face("Italic")?;
+    let font_bold = load_face("Bold")?;
+
+    let marianne = load_marianne(
+        &mut doc,
+        &font.as_slice().to_vec(),
+        font.as_face_ref(),
+        &base_font,
+        Font::Regular,
+    )?;
+    let marianne_italic = load_marianne(
+        &mut doc,
+        &font_italic.as_slice().to_vec(),
+        &font_italic.as_face_ref(),
+        &base_font,
+        Font::Italic,
+    )?;
+    let marianne_bold = load_marianne(
+        &mut doc,
+        &font_bold.as_slice().to_vec(),
+        &font_bold.as_face_ref(),
+        &base_font,
+        Font::Bold,
+    )?;
+
+    register_font(
+        &mut doc,
+        *page_id,
+        format!("{base_font}").as_str(),
+        marianne,
+    )?;
+    register_font(
+        &mut doc,
+        *page_id,
+        format!("{base_font}-Italic").as_str(),
+        marianne_italic,
+    )?;
+    register_font(
+        &mut doc,
+        *page_id,
+        format!("{base_font}-Bold").as_str(),
+        marianne_bold,
+    )?;
+    Ok((font, font_italic, font_bold))
 }
 
 pub fn measure_text(t: &str, font: &Face, size: f32) -> f32 {

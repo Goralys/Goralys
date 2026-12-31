@@ -13,6 +13,7 @@ pub struct Job {
 #[derive(Deserialize)]
 pub struct ExportBatch {
     pub max_threads: usize,
+    pub out: String,
     pub template_dir: String,
     pub logo_file: String,
     pub base_font: String,

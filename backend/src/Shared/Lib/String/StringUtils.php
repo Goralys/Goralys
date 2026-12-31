@@ -93,7 +93,7 @@ final class StringUtils
      */
     public static function safeForPath(string $s): string
     {
-        $result = trim(preg_replace("/[^A-Za-z0-9_.\-]/", '', self::sanitize($s)), ". ");
+        $result = trim(preg_replace("/[^A-Za-z0-9_.\- ]/", '', self::sanitize($s)), ". ");
         return strlen($result) === 0 ? "_" : $result;
     }
 }

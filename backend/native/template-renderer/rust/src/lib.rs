@@ -4,20 +4,20 @@ mod slots;
 pub mod types;
 mod utils;
 
-use crate::font::{Font, load_marianne, register_font};
+use crate::font::{Font, append_marianne};
 use crate::input::parse_input;
 use crate::slots::{Kind, add_slot_ops, compute_slots_pos, parse_p_slots, parse_slots};
 use crate::types::GResult;
 use base64::{Engine as _, engine::general_purpose};
 use chrono::Datelike;
 use ironpress::{HtmlConverter, PageSize};
-use lopdf::Document;
 use lopdf::content::{Content, Operation};
+use lopdf::Document;
 use rayon::prelude::*;
 use std::fs;
-use std::path::Path;
+use std::fs::File;
 use std::sync::Arc;
-use ttf_parser::Face;
+use zip::CompressionMethod::Stored;
 
 fn load_image_as_data_uri(path: &str) -> GResult<String> {
     let data = fs::read(path)?;
@@ -123,7 +123,7 @@ pub fn build_metadata(path: String) -> GResult<()> {
         )
         .page_size(PageSize::A4);
 
-    let file = fs::File::create(format!("{template_dir}p_slots.json"))?;
+    let file = File::create(format!("{template_dir}p_slots.json"))?;
     let slots = compute_slots_pos(&pdfium_path, &template, &converter, parse_slots(&template))?;
     serde_json::to_writer_pretty(file, &slots)?;
 
@@ -156,25 +156,8 @@ pub fn render_overlay(path: String) -> GResult<()> {
     let pages = doc.get_pages();
     let page_id = pages.get(&1).expect("Invalid pdf, no first page");
 
-    let raw = fs::read(format!("{template_dir}fonts/{base_font}-Regular.ttf"))?;
-    let font = Face::parse(&raw, 0)?;
-    let marianne = load_marianne(&mut doc, &raw, &font, &base_font, Font::Regular)?;
-
-    let raw = fs::read(format!("{template_dir}fonts/{base_font}-Bold.ttf"))?;
-    let font_bold = Face::parse(&raw, 0)?;
-    let marianne_bold = load_marianne(&mut doc, &raw, &font_bold, &base_font, Font::Bold)?;
-    register_font(
-        &mut doc,
-        *page_id,
-        format!("{base_font}").as_str(),
-        marianne,
-    )?;
-    register_font(
-        &mut doc,
-        *page_id,
-        format!("{base_font}-Bold").as_str(),
-        marianne_bold,
-    )?;
+    let (font, font_bold, font_italic) =
+        append_marianne(page_id, &mut doc, template_dir, &base_font)?;
 
     let doc = Arc::new(doc);
     let batch = Arc::new(batch);
@@ -185,44 +168,65 @@ pub fn render_overlay(path: String) -> GResult<()> {
         .map_err(|e| e.to_string())?;
 
     let base_name = base_font.as_str();
+    let italic_name = format!("{base_font}-Italic");
+    let italic_name = italic_name.as_str();
     let bold_name = format!("{base_font}-Bold");
     let bold_name = bold_name.as_str();
-    pool.install(|| {
-        batch
-            .jobs
-            .par_iter()
-            .map(|j| -> Result<(), String> {
-                let mut doc = (*doc).clone();
-                let mut vars = j.vars.clone();
-                vars.insert(
-                    "nom-complet".to_string(),
-                    format!("{} {}", vars["nom"], vars["prénom"]),
-                );
+    
+    let file = File::create(batch.out.clone())?;
+    let (tx, rx) = std::sync::mpsc::sync_channel::<(&str, Vec<u8>)>(32);
+    
+    std::thread::scope(|s| -> Result<(), String> {
+        let writer = s.spawn(move || -> Result<(), String> {
+            let mut zip = zip::ZipWriter::new(file);
+            let opt = zip::write::SimpleFileOptions::default()
+                .compression_method(Stored);
+            for (name, pdf) in rx {
+                zip.start_file(name, opt).map_err(|e| e.to_string())?;
+                std::io::Write::write_all(&mut zip, &pdf).map_err(|e| e.to_string())?;
+            }
+            zip.finish().map_err(|e| e.to_string())?;
+            Ok(())
+        });
+        
+        let rendered = pool.install(|| {
+            batch
+                .jobs
+                .par_iter()
+                .try_for_each_with(tx, |tx, j| -> Result<(), String> {
+                    let mut doc = (*doc).clone();
+                    let mut vars = j.vars.clone();
+                    vars.insert(
+                        "nom-complet".to_string(),
+                        format!("{} {}", vars["nom"], vars["prénom"]),
+                    );
 
-                let mut ops = vec![Operation::new("q", vec![])];
-                for slot in &p_slots {
-                    let (font_name, face) = match slot.s.font {
-                        Font::Bold => (bold_name, &font_bold),
-                        _ => (base_name, &font),
-                    };
-                    add_slot_ops(&mut ops, slot, face, font_name, &vars, &j.flags)
-                        .map_err(|e| e.to_string())?
-                }
-                ops.push(Operation::new("Q", vec![]));
+                    let mut ops = vec![Operation::new("q", vec![])];
+                    for slot in &p_slots {
+                        let (font_name, face) = match slot.s.font {
+                            Font::Bold => (bold_name, &font_bold),
+                            Font::Italic => (italic_name, &font_italic),
+                            _ => (base_name, &font),
+                        };
+                        add_slot_ops(&mut ops, slot, face, font_name, &vars, &j.flags)
+                            .map_err(|e| e.to_string())?
+                    }
+                    ops.push(Operation::new("Q", vec![]));
 
-                let content = Content { operations: ops }
-                    .encode()
-                    .map_err(|e| e.to_string())?;
-                doc.add_page_contents(*page_id, content)
-                    .map_err(|e| e.to_string())?;
-
-                if let Some(dir) = Path::new(&j.output_file).parent() {
-                    fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-                }
-                doc.save(&j.output_file).map_err(|e| e.to_string())?;
-                Ok(())
-            })
-            .collect::<Result<(), String>>()
+                    let content = Content { operations: ops }
+                        .encode()
+                        .map_err(|e| e.to_string())?;
+                    doc.add_page_contents(*page_id, content)
+                        .map_err(|e| e.to_string())?;
+                    
+                    let mut pdf = Vec::new();
+                    doc.save_to(&mut pdf).map_err(|e| e.to_string())?;
+                    tx.send((j.output_file.as_str(), pdf))
+                        .map_err(|e| e.to_string())
+                })            
+        });
+            writer.join().map_err(|_| "writer panicked".to_string())??;
+            rendered
     })?;
 
     Ok(())

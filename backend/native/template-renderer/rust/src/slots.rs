@@ -5,6 +5,7 @@ use encoding_rs::WINDOWS_1252;
 use ironpress::HtmlConverter;
 use lopdf::Object;
 use lopdf::content::Operation;
+use owned_ttf_parser::{AsFaceRef, OwnedFace};
 use pdfium_render::prelude::PdfSearchDirection::SearchForward;
 use pdfium_render::prelude::*;
 use scraper::ElementRef;
@@ -411,7 +412,7 @@ fn draw_checkbox(
 pub fn add_slot_ops(
     ops: &mut Vec<Operation>,
     slot: &PSlot,
-    font: &Face,
+    font: &OwnedFace,
     font_name: &str,
     vars: &HashMap<String, String>,
     flags: &HashMap<String, bool>,
@@ -439,22 +440,20 @@ pub fn add_slot_ops(
         _ => format!("{{{}}}", slot.s.name.clone()),
     };
 
-    let sw = measure_text(sentinel.as_str(), font, slot.s.font_size);
+    let sw = measure_text(sentinel.as_str(), font.as_face_ref(), slot.s.font_size);
 
     for coord in &slot.c {
-        let lines = wrap_to_slot(slot, &content, font);
+        let lines = wrap_to_slot(slot, &content, font.as_face_ref());
         for (i, line) in lines.iter().enumerate() {
             let mut y_offset = i as f32 * -coord.lh;
             y_offset += match slot.s.v_align {
                 VAlign::Middle => (lines.len() - 1) as f32 * coord.lh / 2.0,
                 _ => 0.0,
             };
-            let lw = measure_text(line.as_str(), font, slot.s.font_size);
+            let lw = measure_text(line.as_str(), font.as_face_ref(), slot.s.font_size);
             let x_offset = match slot.s.align {
                 Align::Center => (sw - lw) / 2.0,
-
                 Align::Right => sw - lw,
-
                 _ => 0.0,
             };
 
