@@ -38,7 +38,6 @@ use Goralys\Shared\Config\SubjectsExportConfig as Config;
 use Goralys\Shared\Exception\GoralysRuntimeException;
 use Goralys\Shared\Exception\User\UserNotFoundException;
 use Goralys\Shared\Lib\GoralysLib as Lib;
-use ZipArchive;
 
 /**
  * The controller used to update/get subjects from the database via the {@see SubjectsRepository}
@@ -268,37 +267,6 @@ final class SubjectsController
             array_keys($grouped),
             $grouped,
         );
-    }
-
-    /**
-     * Zips a list of exported PDF files into a single archive.
-     * @param string[] $filePaths The list of PDF file paths to zip.
-     * @return string The path to the generated zip file.
-     * @throws GoralysRuntimeException If the zip archive could not be created or a file is missing.
-     */
-    private function zipExports(array $filePaths): string
-    {
-        $zipPath = Config::EXPORT_BASE_DIR . "export_" . date("Y-m-d_His") . ".zip";
-
-        $zip = new ZipArchive();
-
-        if ($zip->open($zipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
-            throw new GoralysRuntimeException("Could not create zip archive at: $zipPath");
-        }
-
-        foreach ($filePaths as $path) {
-            if (!file_exists($path)) {
-                $zip->close();
-                throw new GoralysRuntimeException("File not found when zipping: $path");
-            }
-            $entry = str_replace(Config::EXPORT_BASE_DIR, "", $path);
-            $zip->addFile($path, $entry);
-            $zip->setCompressionName($entry, ZipArchive::CM_STORE);
-        }
-
-        $zip->close();
-
-        return $zipPath;
     }
 
     /**
